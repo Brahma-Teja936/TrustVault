@@ -1,50 +1,52 @@
-import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
-import axios from "axios";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider } from "./context/AuthContext";
+import { ToastProvider } from "./context/ToastContext";
+import { AppLayout } from "./layouts/AppLayout";
+import { ProtectedRoute } from "./routes/ProtectedRoute";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { MyDocumentsPage } from "./pages/MyDocumentsPage";
+import { SharedWithMePage } from "./pages/SharedWithMePage";
+import { UploadDocumentPage } from "./pages/UploadDocumentPage";
+import { DocumentViewerPage } from "./pages/DocumentViewerPage";
+import { ShareDocumentPage } from "./pages/ShareDocumentPage";
+import { ManageSharingPage } from "./pages/ManageSharingPage";
+import { AuditLogsPage } from "./pages/AuditLogsPage";
+import { ProfilePage } from "./pages/ProfilePage";
+import { AdminDashboardPage } from "./pages/AdminDashboardPage";
 
-function App() {
-  const [apiStatus, setApiStatus] = useState("checking");
-
-  useEffect(() => {
-    axios
-      .get("/api/health", { withCredentials: true })
-      .then((res) => setApiStatus(res.data?.status || "ok"))
-      .catch(() => setApiStatus("offline"));
-  }, []);
-
+export default function App() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
-      <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2.5 rounded-lg bg-slate-900 text-white">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900">TrustVault</h1>
-            <p className="text-sm text-slate-500">Confidential Document Sharing</p>
-          </div>
-        </div>
-        <p className="text-sm text-slate-600 mb-4">
-          Phase 1 setup complete. Authentication, private S3 streaming, sharing, revocation, and
-          tamper-evident audit logs will be added in upcoming phases.
-        </p>
-        <div className="flex items-center justify-between rounded-lg bg-slate-100 px-3.5 py-2.5 text-sm">
-          <span className="font-medium text-slate-700">Backend API</span>
-          <span
-            className={`font-semibold ${
-              apiStatus === "ok"
-                ? "text-emerald-700"
-                : apiStatus === "checking"
-                ? "text-amber-600"
-                : "text-slate-500"
-            }`}
-          >
-            {apiStatus}
-          </span>
-        </div>
-      </div>
-    </div>
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/documents" element={<MyDocumentsPage />} />
+                <Route path="/shared" element={<SharedWithMePage />} />
+                <Route path="/upload" element={<UploadDocumentPage />} />
+                <Route path="/documents/:id/view" element={<DocumentViewerPage />} />
+                <Route path="/documents/:id/share" element={<ShareDocumentPage />} />
+                <Route path="/documents/:id/shares" element={<ManageSharingPage />} />
+                <Route path="/audit" element={<AuditLogsPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
+
+                <Route element={<ProtectedRoute requireAdmin />}>
+                  <Route path="/admin" element={<AdminDashboardPage />} />
+                </Route>
+              </Route>
+            </Route>
+
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
   );
 }
-
-export default App;
