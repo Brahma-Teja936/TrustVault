@@ -244,6 +244,54 @@ def list_owner_documents(db, owner_id) -> list[dict]:
     return result
 
 
+def list_shared_with_user(db, user_id) -> list[dict]:
+    """List AVAILABLE, non-deleted documents with an ACTIVE share for this recipient."""
+    shares = list(
+        db.shares.find(
+            {
+                "shared_with_user_id": user_id,
+                "status": "ACTIVE",
+            }
+        ).sort("created_at", -1)
+    )
+    if not shares:
+        return []
+
+    doc_ids = [s["document_id"] for s in shares]
+    docs_by_id = {
+        d["_id"]: d
+        for d in db.documents.find(
+            {
+                "_id": {"$in": doc_ids},
+                "upload_status": "AVAILABLE",
+                "deleted_at": None,
+            }
+        )
+    }
+    owner_ids = list({d["owner_id"] for d in docs_by_id.values()})
+    owners_by_id = {
+        u["_id"]: u
+        for u in db.users.find({"_id": {"$in": owner_ids}}, {"name": 1, "email": 1})
+    }
+
+    items = []
+    for share in shares:
+        doc = docs_by_id.get(share["document_id"])
+        if doc is None:
+            continue
+        owner = owners_by_id.get(doc["owner_id"])
+        serialized = serialize_document(doc, permission=share["permission"])
+        serialized["share_id"] = str(share["_id"])
+        serialized["shared_at"] = iso_utc(share.get("created_at"))
+        serialized["owner"] = {
+            "id": str(doc["owner_id"]),
+            "name": owner["name"] if owner else "Unknown",
+            "email": owner["email"] if owner else "",
+        }
+        items.append(serialized)
+    return items
+
+
 def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | None, int, str | None]:
     """Retrieve document metadata only if user is authorized to view it."""
     doc_oid = parse_object_id(document_id_raw)

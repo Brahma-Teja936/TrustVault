@@ -6,6 +6,7 @@ from app.documents.service import (
     delete_document,
     get_document_metadata,
     list_owner_documents,
+    list_shared_with_user,
     serialize_document,
     stream_document_response,
     upload_document,
@@ -49,6 +50,16 @@ def list_my_documents():
     if db is None:
         return jsonify({"error": "Database unavailable."}), 503
     docs = list_owner_documents(db, g.current_user["_id"])
+    return jsonify({"documents": docs}), 200
+
+
+@documents_bp.get("/shared-with-me")
+@login_required
+def shared_with_me():
+    db = get_db()
+    if db is None:
+        return jsonify({"error": "Database unavailable."}), 503
+    docs = list_shared_with_user(db, g.current_user["_id"])
     return jsonify({"documents": docs}), 200
 
 

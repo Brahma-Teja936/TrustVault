@@ -85,6 +85,21 @@ def can_share_document(db, user: dict | None, document: dict | None) -> tuple[bo
     return False, 404, "Document not found."
 
 
+def can_update_share(user: dict | None, document: dict | None, share: dict | None) -> tuple[bool, int, str]:
+    """Only the document owner may modify an active share's permission."""
+    if not _is_active_user(user):
+        return False, 401, "Authentication required."
+    if not _is_available_document(document) or share is None:
+        return False, 404, "Share not found."
+    if str(share.get("document_id")) != str(document.get("_id")):
+        return False, 404, "Share not found."
+    if str(document.get("owner_id")) == str(user.get("_id")):
+        return True, 200, "owner"
+    if str(share.get("shared_with_user_id")) == str(user.get("_id")):
+        return False, 403, "Recipients cannot modify sharing permissions."
+    return False, 404, "Share not found."
+
+
 def can_revoke_share(user: dict | None, document: dict | None, share: dict | None) -> tuple[bool, int, str]:
     """Owner of the document or an ADMIN (under administrative revocation policy) may revoke a share."""
     if not _is_active_user(user):

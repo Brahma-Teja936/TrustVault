@@ -10,6 +10,8 @@ from .database import init_db
 from .documents.routes import documents_bp
 from .extensions import cors, csrf, limiter, session_ext, talisman
 from .middleware.auth import register_request_middleware
+from .sharing.routes import sharing_bp
+from .users.routes import users_bp
 
 
 def create_app(config_class=Config, mongo_client_override=None, s3_client_override=None):
@@ -76,6 +78,8 @@ def create_app(config_class=Config, mongo_client_override=None, s3_client_overri
     register_request_middleware(app)
     app.register_blueprint(auth_bp)
     app.register_blueprint(documents_bp)
+    app.register_blueprint(sharing_bp)
+    app.register_blueprint(users_bp)
 
     # Register safe JSON error handlers (never leak internal stack traces)
     @app.errorhandler(CSRFError)

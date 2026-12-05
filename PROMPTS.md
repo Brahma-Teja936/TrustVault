@@ -64,3 +64,21 @@ User requested continuing with Phase 3 (private Amazon S3 storage, upload valida
 
 ### Verification Performed
 - Ran `pytest -v`: **16 passed in 11.73s** using `mongomock` and `moto` S3 with `PublicAccessBlockConfiguration` enabled, verifying S3 privacy checks, random keys, SSE-AES256, spoofed MIME/magic-byte rejection, path traversal rejection, oversize rejection, partial-failure S3 rollback, stale upload reconciliation, mandatory audit blocking, `.docx` safe view vs binary download, unauthorized access `404`, malformed ID `404`, and soft delete.
+
+---
+
+## Entry 4 — 2026-12-05 — Phase 4: Sharing, Permissions & Centralized Authorization
+
+### Prompt Summary
+User requested continuing with Phase 4 (sharing workflow, VIEW/DOWNLOAD permissions, permission updates, Shared With Me, centralized authorization, and direct API security tests).
+
+### Design & Security Decisions
+- **Sharing Service (`app/sharing/service.py`)**:
+  - Enforces single `ACTIVE` share per `(document_id, shared_with_user_id)` by updating existing active shares in place and preserving historical `REVOKED` records.
+  - Rejects sharing with self, disabled accounts, non-existent accounts, or invalid permission values; ignores any client-supplied `owner_id`.
+  - `PATCH /api/shares/<share_id>` only updates `ACTIVE` shares and checks `can_update_share` in `app/authorization/service.py` so recipients get `403` if they attempt to upgrade themselves.
+- **Shared With Me (`GET /api/documents/shared-with-me`)**: Placed before `/<document_id>` route; joins `ACTIVE` shares with `AVAILABLE`, non-deleted documents and owner display metadata.
+- **Colleague Email Search (`GET /api/users/search`)**: Rate-limited (`30/min`), requires >= 3 characters, escapes regex metacharacters with `re.escape` to prevent ReDoS/injection, excludes self and disabled accounts, and omits `role`/`password_hash`.
+
+### Verification Performed
+- Ran `pytest -v`: **20 passed in 17.28s** including `tests/test_sharing.py` covering G1 (unauthorized access prevention, spoofed `owner_id`, logged-out rejection), G3 (`VIEW` vs `DOWNLOAD` enforcement, query tamper resistance, denied download audit logging), G4 (owner-only share creation/listing/modification), duplicate-active-share prevention, and safe user search.
