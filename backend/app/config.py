@@ -36,6 +36,8 @@ class Config:
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
     WTF_CSRF_HEADERS = ["X-CSRFToken", "X-CSRF-Token"]
+    # Cross-origin static frontend + Render API uses signed X-CSRFToken + Origin verification
+    WTF_CSRF_SSL_STRICT = False
 
     # Rate limiting
     RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")

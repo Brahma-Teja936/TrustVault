@@ -143,3 +143,27 @@ User requested continuing with Phase 7 (completing all 12 React pages, responsiv
 
 ### Verification Performed
 - Ran `npm --prefix frontend run build`: `vite build` succeeded in 7.96s (`1672 modules transformed`, `dist/index.html`, `22.34 kB` CSS, `401.88 kB` JS).
+
+
+---
+
+## Entry 8 — 2026-12-05 — Phase 8–10: Security Review, Deployment Config & Final Documentation
+
+### Prompt Summary
+User requested continuing through security review, coverage reporting, deployment configuration, and final documentation.
+
+### Security Issues Found & Fixed During Phase 8
+1. **Disabled-User Session Lifecycle (`test_security_review.py`)**: Verified that the first request after an admin disables a user returns `403` and clears the server-side session, while all subsequent requests return `401`.
+2. **Cross-Origin Production CSRF & Cookie Fix (`app/config.py`, `app/middleware/auth.py`, `app/__init__.py`)**:
+   - Testing `ProdLikeConfig` (`ENV=production`, `SESSION_COOKIE_SECURE=True`, `SESSION_COOKIE_SAMESITE="None"`) exposed two real cross-origin deployment pitfalls:
+     - `Flask-WTF` defaults `WTF_CSRF_SSL_STRICT = True`, which rejects HTTPS requests when the frontend `Referer` host differs from the backend API host. Disabled `WTF_CSRF_SSL_STRICT` (relying on session-bound `X-CSRFToken`) and added explicit `Origin == FRONTEND_ORIGIN` validation in `register_request_middleware` for mutating requests.
+     - `Flask-Talisman` silently overwrites `SESSION_COOKIE_SAMESITE` back to `"Lax"` unless `session_cookie_samesite` is passed explicitly to `talisman.init_app()`. Passed `session_cookie_samesite` and `session_cookie_http_only` explicitly and verified `Set-Cookie: ... Secure; HttpOnly; SameSite=None` in tests.
+
+### Documentation & Deployment Deliverables
+- Added `render.yaml` and `backend/Procfile` for Render Web Service + Static Site deployment.
+- Completed `docs/THREATS.md` (STRIDE threat model, trust boundaries, honest limitations, and test evidence).
+- Completed `README.md` and `docs/architecture.md`.
+
+### Verification Performed
+- Backend tests + coverage: `pytest --cov=app --cov-report=term-missing -v` -> **31 passed in 26.12s** (0 warnings, **80% total statement coverage**).
+- Frontend production build: `npm --prefix frontend run build` -> **succeeded in 7.96s** (re-verifying after final edits).

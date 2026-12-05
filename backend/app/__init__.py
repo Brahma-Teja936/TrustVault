@@ -68,6 +68,8 @@ def create_app(config_class=Config, mongo_client_override=None, s3_client_overri
         force_https=is_prod,
         strict_transport_security=is_prod,
         session_cookie_secure=app.config.get("SESSION_COOKIE_SECURE", False),
+        session_cookie_http_only=app.config.get("SESSION_COOKIE_HTTPONLY", True),
+        session_cookie_samesite=app.config.get("SESSION_COOKIE_SAMESITE", "Lax"),
         content_security_policy={
             "default-src": "'self'",
             "object-src": "'none'",

@@ -37,3 +37,12 @@ Flask 3 Backend (Gunicorn in production)
 3. **Private S3 Streaming**: The S3 bucket blocks all public access; presigned URLs are never exposed. All document reads stream through Flask after verifying active permission and recording an audit event.
 4. **Immediate Revocation**: Revoking a share updates the MongoDB share document atomically and appends a `DOCUMENT_REVOKE` audit event; all subsequent view/download requests see `REVOKED` and reject immediately.
 5. **Tamper-Evident Audit Chain**: Every security-sensitive event links via `previous_hash` and `sequence_number` into a canonical SHA-256 chain reinforced by independently signed checkpoints.
+
+## 403 vs 404 Non-Enumeration Policy
+
+- **Non-recipients / Invalid IDs / Missing or Deleted Documents**: Return `404 Not Found` so attackers cannot probe document IDs to discover confidential documents.
+- **Insufficient Permission on Known Shared Document**: A recipient with an `ACTIVE` `VIEW` share attempting `/download`, or a recipient attempting `/share`, `/shares`, `PATCH /shares/<id>`, or `DELETE`, receives `403 Forbidden` (and the denied attempt is audited).
+
+## Audit Delivery Boundary
+
+`DOCUMENT_VIEW` and `DOCUMENT_DOWNLOAD` events are written atomically before streaming bytes from S3; if the audit write fails, Flask aborts with `500` and serves zero bytes. Download events attest to authorized server stream dispatch rather than guaranteed full client receipt if the connection drops mid-stream.

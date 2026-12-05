@@ -1,19 +1,26 @@
 import uuid
 from functools import wraps
-from flask import g, jsonify, session
+from flask import current_app, g, jsonify, request, session
 
 from app.database import get_db
 from app.users.service import get_user_by_id
 
 
 def register_request_middleware(app):
-    """Attach per-request ID generation and live user/session validation."""
+    """Attach per-request ID generation, Origin check, and live user/session validation."""
 
     @app.before_request
     def _attach_request_context():
         g.request_id = str(uuid.uuid4())
         g.current_user = None
         g.session_revoked_reason = None
+
+        # Enforce exact FRONTEND_ORIGIN on browser-originated mutating requests
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = request.headers.get("Origin")
+            allowed_origin = current_app.config.get("FRONTEND_ORIGIN")
+            if origin and allowed_origin and origin != allowed_origin:
+                return jsonify({"error": "Cross-origin request rejected."}), 403
 
         user_id = session.get("user_id")
         if not user_id:
