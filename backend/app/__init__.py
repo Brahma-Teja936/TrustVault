@@ -4,6 +4,8 @@ from flask import Flask, jsonify
 from flask_wtf.csrf import CSRFError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from .admin.routes import admin_bp
+from .audit.routes import audit_bp
 from .auth.routes import auth_bp
 from .config import Config
 from .database import init_db
@@ -80,6 +82,8 @@ def create_app(config_class=Config, mongo_client_override=None, s3_client_overri
     app.register_blueprint(documents_bp)
     app.register_blueprint(sharing_bp)
     app.register_blueprint(users_bp)
+    app.register_blueprint(audit_bp)
+    app.register_blueprint(admin_bp)
 
     # Register safe JSON error handlers (never leak internal stack traces)
     @app.errorhandler(CSRFError)
@@ -174,5 +178,15 @@ def create_app(config_class=Config, mongo_client_override=None, s3_client_overri
         bucket = app.config.get("S3_BUCKET_NAME", "")
         cleaned = reconcile_incomplete_uploads(db, s3_client, bucket)
         click.echo(f"Reconciled {cleaned} incomplete upload(s).")
+
+    @app.cli.command("generate-audit-keypair")
+    def generate_audit_keypair_cli():
+        """Generate an independent Ed25519 keypair for audit checkpoint signing."""
+        import click
+        from .audit.checkpoints import generate_ed25519_keypair_b64
+
+        priv_b64, pub_b64 = generate_ed25519_keypair_b64()
+        click.echo(f"AUDIT_SIGNING_PRIVATE_KEY={priv_b64}")
+        click.echo(f"AUDIT_SIGNING_PUBLIC_KEY={pub_b64}")
 
     return app

@@ -99,3 +99,25 @@ User requested continuing with Phase 5 (immediate revocation endpoint, transacti
 
 ### Verification Performed
 - Ran `pytest -v`: **23 passed in 13.10s** (0 warnings) including `tests/test_revocation.py` covering G2 (immediate denial of `VIEW` and `DOWNLOAD` after revocation across old document IDs, URLs, and `shared-with-me`), G4 (owner/admin revocation authorization + admin attribution), and multi-threaded concurrent access vs revocation ordering + unbroken audit sequence/hash chain.
+
+---
+
+## Entry 6 — 2026-12-05 — Phase 6: Tamper-Evident Audit System & Admin Endpoints
+
+### Prompt Summary
+User requested continuing with Phase 6 (audit verification, independently signed checkpoints, scoped audit viewing, and admin user/audit management).
+
+### Design & Security Decisions
+- **Ed25519 Signed Checkpoints (`app/audit/checkpoints.py`, `app/audit/service.py`)**:
+  - Signing keys (`AUDIT_SIGNING_PRIVATE_KEY` / `AUDIT_SIGNING_PUBLIC_KEY`) are loaded from environment/config and never stored in MongoDB. Added `flask generate-audit-keypair` CLI for key generation.
+  - Checkpoints are created automatically every `AUDIT_CHECKPOINT_INTERVAL` events and manually via `POST /api/audit/checkpoints` (`@admin_required`).
+  - `verify_audit_chain` verifies sequence continuity (`1..N`), `previous_hash` links, recomputed SHA-256 `entry_hash` digests, checkpoint hash matches, and Ed25519 signatures.
+- **Scoped Audit APIs (`app/audit/routes.py`)**:
+  - `GET /api/audit` scopes regular `USER`s strictly to their own actor events and events on documents they own; `GET /api/audit/documents/<id>` checks `can_view_audit_logs` (IDOR-protected, returns `404` for unauthorized users); `GET /api/audit/verify` runs full chain verification and logs `AUDIT_INTEGRITY_CHECK`. No `PUT`/`PATCH`/`DELETE` routes exist.
+- **Admin Endpoints (`app/admin/routes.py`, `app/admin/service.py`)**:
+  - `GET /api/admin/users`, `PATCH /api/admin/users/<id>/status` (blocks self-disable, immediately invalidates disabled user's active session on next request, logs `ADMIN_ACTION`), and `GET /api/admin/audit` (logs `AUDIT_LOG_VIEW`).
+  - Admins are NOT automatically granted access to view or download confidential document contents.
+- **Test Issue Caught & Fixed**: Initial run of `test_g5_audit_chain_checkpoints_and_tamper_detection` called `verify_audit_chain(db)` outside `app.app_context()`, causing `_get_signing_config()` to fall back to `pub_key=None` and skip signature checks. Fixed the test to run within `app.app_context()` and separated hash-mismatch vs signature-verification checks in `verify_audit_chain` so both are independently reported.
+
+### Verification Performed
+- Ran `pytest -v`: **27 passed in 17.46s** (0 warnings) covering G5 (tampering detection on events/deletions/checkpoint signatures, concurrent sequence continuity, idempotency, append-only API enforcement, IDOR scoping) and admin isolation/user-status management.

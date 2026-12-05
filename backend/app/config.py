@@ -55,6 +55,7 @@ class Config:
     AUDIT_SIGNING_KEY_REFERENCE = os.getenv("AUDIT_SIGNING_KEY_REFERENCE", "local-env-ed25519-v1")
     AUDIT_SIGNING_PRIVATE_KEY = os.getenv("AUDIT_SIGNING_PRIVATE_KEY", "")
     AUDIT_SIGNING_PUBLIC_KEY = os.getenv("AUDIT_SIGNING_PUBLIC_KEY", "")
+    AUDIT_CHECKPOINT_INTERVAL = int(os.getenv("AUDIT_CHECKPOINT_INTERVAL", "10"))
 
 
 class TestConfig(Config):
@@ -70,6 +71,10 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
     ADMIN_BOOTSTRAP_SECRET = "test-bootstrap-secret-at-least-32-chars"
+    # Deterministic test-only Ed25519 seed/keypair (never used in production)
+    AUDIT_SIGNING_KEY_REFERENCE = "test-ed25519-v1"
+    AUDIT_SIGNING_PRIVATE_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    AUDIT_CHECKPOINT_INTERVAL = 5
     S3_BUCKET_NAME = os.getenv("TEST_S3_BUCKET", "trustvault-test-bucket")
     MAX_UPLOAD_SIZE = 2 * 1024 * 1024
     MAX_CONTENT_LENGTH = 3 * 1024 * 1024
