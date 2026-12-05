@@ -1,5 +1,5 @@
 from pymongo import MongoClient, ASCENDING, DESCENDING
-from pymongo.errors import PyMongoError
+from pymongo.errors import OperationFailure, PyMongoError
 
 
 _mongo_client = None
@@ -58,6 +58,29 @@ def get_client(app=None):
     from flask import current_app
 
     return current_app.extensions.get("mongo_client")
+
+
+def run_in_transaction(client, callback):
+    """
+    Execute `callback(session)` inside a MongoDB multi-document transaction when
+    the connected deployment supports transactions (e.g. Atlas replica set).
+    Falls back to sequential execution (`session=None`) on standalone/mongomock.
+    """
+    if client is None or client.__class__.__module__.startswith("mongomock"):
+        return callback(None)
+
+    try:
+        with client.start_session() as session:
+            try:
+                with session.start_transaction():
+                    return callback(session)
+            except (OperationFailure, NotImplementedError) as exc:
+                # Standalone MongoDB servers do not support multi-document transactions
+                if getattr(exc, "code", None) in (20, 263) or "Transaction" in str(exc) or isinstance(exc, NotImplementedError):
+                    return callback(None)
+                raise
+    except NotImplementedError:
+        return callback(None)
 
 
 def ensure_indexes(db):

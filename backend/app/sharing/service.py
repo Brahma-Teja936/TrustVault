@@ -1,7 +1,9 @@
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.audit.service import record_event
-from app.authorization.service import can_share_document, can_update_share
+from app.authorization.service import can_revoke_share, can_share_document, can_update_share
+from app.database import get_client, run_in_transaction
 from app.utils.validators import iso_utc, parse_object_id, utc_now, validate_email
 
 ALLOWED_PERMISSIONS = frozenset({"VIEW", "DOWNLOAD"})
@@ -246,3 +248,90 @@ def update_share_permission(
         },
     )
     return serialize_share(share, recipient=recipient), 200, None
+
+
+def revoke_share(
+    db,
+    *,
+    actor: dict,
+    share_id_raw: str,
+    request_id: str | None = None,
+    mongo_client=None,
+) -> tuple[dict | None, int, str | None]:
+    """
+    Immediately revoke an ACTIVE share.
+    Uses atomic find_one_and_update (and a MongoDB transaction where supported)
+    so revocation and DOCUMENT_REVOKE audit logging are committed together.
+    """
+    share_oid = parse_object_id(share_id_raw)
+    if share_oid is None:
+        return None, 404, "Share not found."
+
+    share = db.shares.find_one({"_id": share_oid})
+    if share is None:
+        return None, 404, "Share not found."
+
+    doc = db.documents.find_one({"_id": share["document_id"], "deleted_at": None})
+    allowed, status_code, reason = can_revoke_share(actor, doc, share)
+    if not allowed:
+        if doc is not None:
+            record_event(
+                db,
+                action="DOCUMENT_REVOKE",
+                outcome="DENIED",
+                actor_id=actor["_id"],
+                actor_role=actor["role"],
+                document_id=doc["_id"],
+                target_user_id=share.get("shared_with_user_id"),
+                request_id=request_id,
+                metadata={"reason": reason, "share_id": str(share["_id"])},
+            )
+        return None, status_code, reason
+
+    if share.get("status") != "ACTIVE":
+        return None, 409, "Share is already revoked."
+
+    now = utc_now()
+    client = mongo_client if mongo_client is not None else get_client()
+
+    def _commit_revocation(session):
+        updated = db.shares.find_one_and_update(
+            {"_id": share["_id"], "status": "ACTIVE"},
+            {
+                "$set": {
+                    "status": "REVOKED",
+                    "revoked_at": now,
+                    "revoked_by": actor["_id"],
+                    "updated_at": now,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+            session=session,
+        )
+        if updated is None:
+            return None
+
+        record_event(
+            db,
+            action="DOCUMENT_REVOKE",
+            outcome="SUCCESS",
+            actor_id=actor["_id"],
+            actor_role=actor["role"],
+            document_id=doc["_id"],
+            target_user_id=share["shared_with_user_id"],
+            request_id=request_id,
+            metadata={
+                "share_id": str(share["_id"]),
+                "previous_permission": share["permission"],
+                "access_basis": reason,
+            },
+            session=session,
+        )
+        return updated
+
+    updated_share = run_in_transaction(client, _commit_revocation)
+    if updated_share is None:
+        return None, 409, "Share is already revoked."
+
+    recipient = db.users.find_one({"_id": updated_share["shared_with_user_id"]}, {"name": 1, "email": 1})
+    return serialize_share(updated_share, recipient=recipient), 200, None

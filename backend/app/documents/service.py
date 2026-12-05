@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from datetime import timedelta
 from botocore.exceptions import BotoCoreError, ClientError
-from flask import Response, stream_with_context
+from flask import Response
 
 from app.audit.service import record_event
 from app.authorization.service import (
@@ -406,7 +406,7 @@ def stream_document_response(
             if hasattr(body_stream, "close"):
                 body_stream.close()
 
-    resp = Response(stream_with_context(_generate()), status=200, mimetype=doc["mime_type"])
+    resp = Response(_generate(), status=200, mimetype=doc["mime_type"])
     resp.headers["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
     resp.headers["Cache-Control"] = "private, no-store"
     resp.headers["X-Content-Type-Options"] = "nosniff"

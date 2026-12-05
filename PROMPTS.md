@@ -82,3 +82,20 @@ User requested continuing with Phase 4 (sharing workflow, VIEW/DOWNLOAD permissi
 
 ### Verification Performed
 - Ran `pytest -v`: **20 passed in 17.28s** including `tests/test_sharing.py` covering G1 (unauthorized access prevention, spoofed `owner_id`, logged-out rejection), G3 (`VIEW` vs `DOWNLOAD` enforcement, query tamper resistance, denied download audit logging), G4 (owner-only share creation/listing/modification), duplicate-active-share prevention, and safe user search.
+
+---
+
+## Entry 5 — 2026-12-05 — Phase 5: Immediate Revocation & Concurrency
+
+### Prompt Summary
+User requested continuing with Phase 5 (immediate revocation endpoint, transaction support, stale URL/ID denial, and concurrent access vs revocation testing).
+
+### Design & Security Decisions
+- **Atomic Revocation (`app/sharing/service.py`, `app/database.py`)**:
+  - Added `run_in_transaction()` to coordinate `shares` status updates (`ACTIVE` -> `REVOKED`) with `DOCUMENT_REVOKE` audit event writes inside a MongoDB replica-set transaction when supported (falling back safely on `mongomock`/standalone).
+  - Used `find_one_and_update({"_id": ..., "status": "ACTIVE"}, ...)` so concurrent/duplicate revocations cannot emit duplicate `DOCUMENT_REVOKE` events (`409` if already revoked).
+  - Revoked shares stay in `shares` with `revoked_at` and `revoked_by` for historical auditing; re-sharing later creates a fresh `ACTIVE` share while keeping historical revoked entries intact.
+- **Bug Fixed During Testing**: Multi-threaded streaming tests surfaced a Flask `ContextVar` warning (`Popped wrong request context`) from `stream_with_context` around a pure generator that did not use Flask request state. Removed the unnecessary `stream_with_context` wrapper in `app/documents/service.py` and re-ran tests cleanly with 0 warnings.
+
+### Verification Performed
+- Ran `pytest -v`: **23 passed in 13.10s** (0 warnings) including `tests/test_revocation.py` covering G2 (immediate denial of `VIEW` and `DOWNLOAD` after revocation across old document IDs, URLs, and `shared-with-me`), G4 (owner/admin revocation authorization + admin attribution), and multi-threaded concurrent access vs revocation ordering + unbroken audit sequence/hash chain.

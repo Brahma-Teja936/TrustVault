@@ -2,7 +2,7 @@ from flask import Blueprint, g, jsonify, request
 
 from app.database import get_db
 from app.middleware.auth import login_required
-from app.sharing.service import list_document_shares, share_document, update_share_permission
+from app.sharing.service import list_document_shares, revoke_share, share_document, update_share_permission
 from app.utils.validators import require_json_dict
 
 sharing_bp = Blueprint("sharing", __name__, url_prefix="/api")
@@ -73,3 +73,21 @@ def patch_share(share_id):
     if update_err:
         return jsonify({"error": update_err}), status_code
     return jsonify({"share": share}), 200
+
+
+@sharing_bp.post("/shares/<share_id>/revoke")
+@login_required
+def revoke_share_route(share_id):
+    db = get_db()
+    if db is None:
+        return jsonify({"error": "Database unavailable."}), 503
+
+    share, status_code, err = revoke_share(
+        db,
+        actor=g.current_user,
+        share_id_raw=share_id,
+        request_id=getattr(g, "request_id", None),
+    )
+    if err:
+        return jsonify({"error": err}), status_code
+    return jsonify({"share": share, "message": "Access revoked immediately."}), 200
