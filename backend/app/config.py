@@ -51,6 +51,7 @@ class Config:
 
     # Admin bootstrap & audit checkpoint signing
     ADMIN_BOOTSTRAP_SECRET = os.getenv("ADMIN_BOOTSTRAP_SECRET", "")
+    BCRYPT_LOG_ROUNDS = int(os.getenv("BCRYPT_LOG_ROUNDS", "12"))
     AUDIT_SIGNING_KEY_REFERENCE = os.getenv("AUDIT_SIGNING_KEY_REFERENCE", "local-env-ed25519-v1")
     AUDIT_SIGNING_PRIVATE_KEY = os.getenv("AUDIT_SIGNING_PRIVATE_KEY", "")
     AUDIT_SIGNING_PUBLIC_KEY = os.getenv("AUDIT_SIGNING_PUBLIC_KEY", "")
@@ -62,9 +63,11 @@ class TestConfig(Config):
     TESTING = True
     DEBUG = False
     SECRET_KEY = "test-only-secret-key-not-for-production-use-0123456789abcdef"
+    BCRYPT_LOG_ROUNDS = 4
     SESSION_TYPE = "cachelib"
     SESSION_CACHELIB = SimpleCache()
     SESSION_COOKIE_SECURE = False
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
+    ADMIN_BOOTSTRAP_SECRET = "test-bootstrap-secret-at-least-32-chars"
     MONGO_DATABASE = os.getenv("TEST_MONGO_DATABASE", "trustvault_test")

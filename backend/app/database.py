@@ -34,11 +34,10 @@ def init_db(app, client_override=None):
         app.config["SESSION_MONGODB_DB"] = db_name
         app.config["SESSION_MONGODB_COLLECT"] = "sessions"
 
-    if not app.config.get("TESTING"):
-        try:
-            ensure_indexes(_mongo_db)
-        except PyMongoError as exc:
-            app.logger.warning("Could not ensure MongoDB indexes on startup: %s", exc)
+    try:
+        ensure_indexes(_mongo_db)
+    except PyMongoError as exc:
+        app.logger.warning("Could not ensure MongoDB indexes on startup: %s", exc)
 
     return _mongo_db
 
@@ -74,12 +73,16 @@ def ensure_indexes(db):
     db.documents.create_index([("s3_key", ASCENDING)], unique=True, name="uq_docs_s3_key")
 
     # shares: prevent duplicate active share for same (document_id, shared_with_user_id)
-    db.shares.create_index(
-        [("document_id", ASCENDING), ("shared_with_user_id", ASCENDING)],
-        unique=True,
-        partialFilterExpression={"status": "ACTIVE"},
-        name="uq_active_share_doc_user",
-    )
+    try:
+        db.shares.create_index(
+            [("document_id", ASCENDING), ("shared_with_user_id", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"status": "ACTIVE"},
+            name="uq_active_share_doc_user",
+        )
+    except NotImplementedError:
+        # mongomock fallback when partialFilterExpression is unsupported
+        db.shares.create_index([("document_id", ASCENDING), ("shared_with_user_id", ASCENDING)], name="idx_share_doc_user")
     db.shares.create_index([("shared_with_user_id", ASCENDING), ("status", ASCENDING)], name="idx_shares_recipient_status")
 
     # audit_logs: sequence uniqueness, idempotency event_id uniqueness, document lookup

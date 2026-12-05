@@ -27,3 +27,22 @@ Master development prompt specifying TrustVault requirements, stack (React + Vit
 ### Verification Performed
 - Ran `pytest tests/test_health.py -v`: `1 passed in 1.01s` (0 warnings after switching test sessions from deprecated `filesystem` interface to `cachelib.SimpleCache` and removing deprecated `SESSION_USE_SIGNER`).
 - Ran `npm --prefix frontend run build`: `vite build` succeeded in 5.22s (`dist/index.html`, CSS, and JS generated).
+
+---
+
+## Entry 2 — 2026-12-05 — Phase 2: Authentication and Session Security
+
+### Prompt Summary
+User requested continuing to Phase 2 (registration, login, logout, `/api/auth/me`, secure sessions, CSRF, rate limiting, and authentication tests).
+
+### Design & Security Decisions
+- **Input validation (`app/utils/validators.py`)**: Enforced strict `isinstance(..., str)` checks on JSON payloads and `require_json_dict()` to block NoSQL operator injection (`$ne`, `$gt`) and type-confusion payloads.
+- **Password & Role Security (`app/users/service.py`)**: Passwords hashed with `bcrypt` (`BCRYPT_LOG_ROUNDS=12` in prod, `4` in `TestConfig`); public registration forces `role="USER"` and returns `403` if a caller attempts to self-assign a non-`USER` role; dummy bcrypt check runs when email is missing to reduce user-enumeration timing side channels; admin creation gated by constant-time `ADMIN_BOOTSTRAP_SECRET` verification (`bootstrap_admin` endpoint + `flask bootstrap-admin` CLI).
+- **Session Security & Middleware (`app/middleware/auth.py`, `app/auth/routes.py`)**:
+  - `Flask-Session` stores session state server-side (`mongodb` in production, `SimpleCache` in unit tests).
+  - On login, `session.clear()` + `session_interface.regenerate(session)` issues a brand-new session ID to prevent session fixation, and returns a fresh `csrf_token` bound to the new session.
+  - `@app.before_request` re-queries MongoDB `users` on every request so accounts disabled (`is_active=False`) have active sessions cleared and rejected immediately (`403`).
+- **Audit Logging Foundation (`app/audit/service.py`)**: Implemented append-only SHA-256 hash-chained `record_event` with metadata secret redaction so `REGISTER`, `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGOUT`, and `ADMIN_ACTION` are recorded immediately.
+
+### Verification Performed
+- Ran `pytest -v`: **10 passed in 0.46s** covering registration, bcrypt storage, privilege escalation rejection, NoSQL injection rejection, CSRF enforcement, session ID regeneration, logout session invalidation & cookie replay block, disabled-account active session invalidation, brute-force login rate limiting (`429`), admin bootstrap, audit hash-chaining, CORS, and security headers.
