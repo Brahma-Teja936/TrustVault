@@ -7,14 +7,17 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .auth.routes import auth_bp
 from .config import Config
 from .database import init_db
+from .documents.routes import documents_bp
 from .extensions import cors, csrf, limiter, session_ext, talisman
 from .middleware.auth import register_request_middleware
 
 
-def create_app(config_class=Config, mongo_client_override=None):
+def create_app(config_class=Config, mongo_client_override=None, s3_client_override=None):
     """Application factory for the TrustVault modular monolith."""
     app = Flask(__name__)
     app.config.from_object(config_class)
+    if s3_client_override is not None:
+        app.extensions["s3_client_override"] = s3_client_override
 
     # Support reverse proxy headers (e.g. Render) when running behind TLS termination
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
@@ -72,6 +75,7 @@ def create_app(config_class=Config, mongo_client_override=None):
     # Register request middleware and blueprints
     register_request_middleware(app)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(documents_bp)
 
     # Register safe JSON error handlers (never leak internal stack traces)
     @app.errorhandler(CSRFError)
@@ -149,5 +153,22 @@ def create_app(config_class=Config, mongo_client_override=None):
             metadata={"operation": "bootstrap_admin_cli", "email": user_doc["email"]},
         )
         click.echo(f"Created ADMIN user: {user_doc['email']}")
+
+    @app.cli.command("reconcile-uploads")
+    def reconcile_uploads_cli():
+        """Clean up stale incomplete or failed document uploads in S3 and MongoDB."""
+        import click
+        from .database import get_db
+        from .documents.s3_client import build_s3_client
+        from .documents.service import reconcile_incomplete_uploads
+
+        db = get_db(app)
+        if db is None:
+            raise click.ClickException("Database is not configured (MONGO_URI missing).")
+
+        s3_client = build_s3_client(app)
+        bucket = app.config.get("S3_BUCKET_NAME", "")
+        cleaned = reconcile_incomplete_uploads(db, s3_client, bucket)
+        click.echo(f"Reconciled {cleaned} incomplete upload(s).")
 
     return app

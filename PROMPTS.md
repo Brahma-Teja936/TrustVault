@@ -46,3 +46,21 @@ User requested continuing to Phase 2 (registration, login, logout, `/api/auth/me
 
 ### Verification Performed
 - Ran `pytest -v`: **10 passed in 0.46s** covering registration, bcrypt storage, privilege escalation rejection, NoSQL injection rejection, CSRF enforcement, session ID regeneration, logout session invalidation & cookie replay block, disabled-account active session invalidation, brute-force login rate limiting (`429`), admin bootstrap, audit hash-chaining, CORS, and security headers.
+
+---
+
+## Entry 3 — 2026-12-05 — Phase 3: Private Document Storage & Streaming
+
+### Prompt Summary
+User requested continuing with Phase 3 (private Amazon S3 storage, upload validation, random object keys, SHA-256 checksum, MongoDB metadata, recoverable upload state machine, and private authenticated backend streaming).
+
+### Design & Security Decisions
+- **Centralized Authorization Foundation (`app/authorization/service.py`)**: Implemented `can_view_document`, `can_download_document`, `can_share_document`, `can_revoke_share`, `can_delete_document`, and `can_view_audit_logs` consulting live MongoDB records on every call, with a non-enumerating `404` policy for unshared/unauthorized users and `403` for recipients lacking sufficient permission.
+- **Upload Validation (`app/documents/validation.py`)**: Enforced strict extension allowlist (`.pdf`, `.png`, `.jpg`, `.jpeg`, `.txt`, `.csv`, `.docx`, `.xlsx`), declared MIME verification, magic-byte / structural signature checks, path-traversal filename sanitization, bounded stream reading (`MAX_UPLOAD_SIZE`), and SHA-256 checksum calculation. Excluded active web formats (`.html`, `.svg`, `.js`, executables).
+- **Private S3 & Recoverable Uploads (`app/documents/s3_client.py`, `app/documents/service.py`)**:
+  - Unpredictable random keys (`vault/<uuid>/<128-bit-hex>.encbin`) independent of original filename, uploaded with `ServerSideEncryption="AES256"` and no public ACL.
+  - Upload state machine: `PENDING` -> `UPLOADED` -> `AVAILABLE` (only after S3 upload, metadata update, and `DOCUMENT_UPLOAD` audit event succeed). Partial failures after S3 `put_object` trigger compensating S3 deletion and `FAILED` status; `reconcile_incomplete_uploads` and `flask reconcile-uploads` clean up stale incomplete objects.
+- **Authenticated Streaming (`app/documents/routes.py`)**: Streams through Flask with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, and operation-appropriate `Content-Disposition` (`inline` vs `attachment`). Non-inline Office files (`.docx`/`.xlsx`) render safe extracted plain text in `/view` mode so `VIEW` never forces binary download. Mandatory `DOCUMENT_VIEW` / `DOCUMENT_DOWNLOAD` audit write occurs before streaming; failures block delivery.
+
+### Verification Performed
+- Ran `pytest -v`: **16 passed in 11.73s** using `mongomock` and `moto` S3 with `PublicAccessBlockConfiguration` enabled, verifying S3 privacy checks, random keys, SSE-AES256, spoofed MIME/magic-byte rejection, path traversal rejection, oversize rejection, partial-failure S3 rollback, stale upload reconciliation, mandatory audit blocking, `.docx` safe view vs binary download, unauthorized access `404`, malformed ID `404`, and soft delete.

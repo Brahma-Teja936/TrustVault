@@ -70,4 +70,7 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
     ADMIN_BOOTSTRAP_SECRET = "test-bootstrap-secret-at-least-32-chars"
+    S3_BUCKET_NAME = os.getenv("TEST_S3_BUCKET", "trustvault-test-bucket")
+    MAX_UPLOAD_SIZE = 2 * 1024 * 1024
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
     MONGO_DATABASE = os.getenv("TEST_MONGO_DATABASE", "trustvault_test")
