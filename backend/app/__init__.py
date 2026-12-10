@@ -34,11 +34,16 @@ def create_app(config_class=Config, mongo_client_override=None):
         app.logger.warning("SECRET_KEY not set; generated ephemeral key for development.")
 
     if app.config.get("SESSION_TYPE") == "cachelib" and not app.config.get("SESSION_CACHELIB"):
-        from cachelib.file import FileSystemCache
+        if app.config.get("TESTING"):
+            from cachelib.simple import SimpleCache
 
-        sess_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "flask_session")
-        os.makedirs(sess_dir, exist_ok=True)
-        app.config["SESSION_CACHELIB"] = FileSystemCache(sess_dir)
+            app.config["SESSION_CACHELIB"] = SimpleCache()
+        else:
+            from cachelib.file import FileSystemCache
+
+            sess_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "flask_session")
+            os.makedirs(sess_dir, exist_ok=True)
+            app.config["SESSION_CACHELIB"] = FileSystemCache(sess_dir)
 
     init_db(app, client_override=mongo_client_override)
 

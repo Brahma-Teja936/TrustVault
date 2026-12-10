@@ -1,6 +1,5 @@
 import os
 from datetime import timedelta
-from cachelib.simple import SimpleCache
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -68,7 +67,7 @@ class TestConfig(Config):
     SECRET_KEY = "test-only-secret-key-not-for-production-use-0123456789abcdef"
     BCRYPT_LOG_ROUNDS = 4
     SESSION_TYPE = "cachelib"
-    SESSION_CACHELIB = SimpleCache()
+    SESSION_CACHELIB = None  # Populated lazily or per-test with SimpleCache()
     SESSION_COOKIE_SECURE = False
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
