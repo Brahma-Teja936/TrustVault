@@ -1,3 +1,4 @@
+import certifi
 from pymongo import MongoClient
 from pymongo.errors import OperationFailure, PyMongoError
 
@@ -20,7 +21,10 @@ def init_db(app, client_override=None):
             app.extensions["mongo_client"] = None
             app.extensions["mongo_db"] = None
             return None
-        _mongo_client = MongoClient(mongo_uri, serverSelectionTimeoutMS=5000)
+        client_kwargs = {"serverSelectionTimeoutMS": 5000, "connectTimeoutMS": 10000}
+        if mongo_uri.startswith("mongodb+srv://") or "tls=true" in mongo_uri.lower():
+            client_kwargs["tlsCAFile"] = certifi.where()
+        _mongo_client = MongoClient(mongo_uri, **client_kwargs)
 
     db_name = app.config.get("DATABASE_NAME") or app.config.get("MONGO_DATABASE", "trustvault")
     _mongo_db = _mongo_client[db_name]
