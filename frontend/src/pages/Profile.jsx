@@ -13,7 +13,7 @@ import { formatDateTime } from "../utils/format";
 
 const STATES_BY_COUNTRY = {
   "United States": ["California", "New York", "Texas", "Washington", "Massachusetts"],
-  India: ["Telangana", "Karnataka", "Maharashtra", "Delhi", "Tamil Nadu"],
+  India: ["Telangana", "Karnataka", "Maharashtra", "Delhi", "Tamil Nadu", "Andhra Pradesh"],
   "United Kingdom": ["London", "Manchester", "Edinburgh", "Bristol"],
   Canada: ["Ontario", "British Columbia", "Quebec", "Alberta"],
   Germany: ["Berlin", "Bavaria", "Hesse", "Hamburg"],
