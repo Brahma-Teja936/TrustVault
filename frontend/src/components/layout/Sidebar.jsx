@@ -70,7 +70,7 @@ export function Sidebar({ onCloseMobile }) {
               <ShieldCheck className="w-4 h-4" />
             </div>
             <span className="text-[13px] font-semibold text-[#171717] truncate">
-              TrustVault Vault
+              TrustVault
             </span>
           </button>
 
