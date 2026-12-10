@@ -1,8 +1,6 @@
 import os
-import boto3
 import mongomock
 import pytest
-from moto import mock_aws
 from pymongo import MongoClient
 
 from app import create_app
@@ -12,11 +10,12 @@ from app.config import TestConfig
 @pytest.fixture()
 def mongo_client():
     """
-    Provide a real MongoDB client when TEST_MONGO_URI is configured,
+    Provide a real MongoDB client when USE_REAL_MONGO=true and TEST_MONGO_URI is set,
     otherwise fall back to an isolated mongomock client.
     """
+    use_real = os.getenv("USE_REAL_MONGO", "").strip().lower() == "true"
     test_uri = os.getenv("TEST_MONGO_URI", "").strip()
-    if test_uri:
+    if use_real and test_uri:
         client = MongoClient(test_uri, serverSelectionTimeoutMS=5000)
         db_name = os.getenv("TEST_MONGO_DATABASE", "trustvault_test")
         client.drop_database(db_name)
@@ -30,37 +29,13 @@ def mongo_client():
 
 
 @pytest.fixture()
-def s3_client():
-    """Provide an isolated moto S3 bucket configured with full Block Public Access."""
-    with mock_aws():
-        client = boto3.client("s3", region_name="us-east-1")
-        bucket = TestConfig.S3_BUCKET_NAME
-        client.create_bucket(Bucket=bucket)
-        client.put_public_access_block(
-            Bucket=bucket,
-            PublicAccessBlockConfiguration={
-                "BlockPublicAcls": True,
-                "IgnorePublicAcls": True,
-                "BlockPublicPolicy": True,
-                "RestrictPublicBuckets": True,
-            },
-        )
-        yield client
-
-
-@pytest.fixture()
-def app(mongo_client, s3_client):
+def app(mongo_client):
     class FreshTestConfig(TestConfig):
         from cachelib.simple import SimpleCache
 
         SESSION_CACHELIB = SimpleCache()
 
-    flask_app = create_app(
-        config_class=FreshTestConfig,
-        mongo_client_override=mongo_client,
-        s3_client_override=s3_client,
-    )
-    return flask_app
+    return create_app(config_class=FreshTestConfig, mongo_client_override=mongo_client)
 
 
 @pytest.fixture()
@@ -76,23 +51,17 @@ def get_csrf_headers(client) -> dict:
 
 
 def register_and_login(app_or_client_factory, name: str, email: str, password: str = "StrongPass1!"):
-    """Helper for multi-user tests: register and return an authenticated test_client + user dict."""
-    if hasattr(app_or_client_factory, "test_client"):
-        c = app_or_client_factory.test_client()
-    else:
-        c = app_or_client_factory
-    csrf_h = get_csrf_headers(c)
+    c = app_or_client_factory.test_client() if hasattr(app_or_client_factory, "test_client") else app_or_client_factory
     reg = c.post(
         "/api/auth/register",
-        json={"name": name, "email": email, "password": password},
-        headers=csrf_h,
+        json={"full_name": name, "email": email, "password": password},
+        headers=get_csrf_headers(c),
     )
     assert reg.status_code == 201
-    csrf_h = get_csrf_headers(c)
     login = c.post(
         "/api/auth/login",
         json={"email": email, "password": password},
-        headers=csrf_h,
+        headers=get_csrf_headers(c),
     )
     assert login.status_code == 200
     data = login.get_json()

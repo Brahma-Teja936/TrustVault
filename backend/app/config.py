@@ -14,11 +14,13 @@ class Config:
     TESTING = False
 
     SECRET_KEY = os.getenv("SECRET_KEY", "")
-    FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+    FRONTEND_URL = os.getenv("FRONTEND_URL") or os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+    FRONTEND_ORIGIN = FRONTEND_URL
 
-    # MongoDB Atlas
+    # MongoDB Atlas (supports both DATABASE_NAME and MONGO_DATABASE)
     MONGO_URI = os.getenv("MONGO_URI", "")
-    MONGO_DATABASE = os.getenv("MONGO_DATABASE", "trustvault")
+    DATABASE_NAME = os.getenv("DATABASE_NAME") or os.getenv("MONGO_DATABASE", "trustvault")
+    MONGO_DATABASE = DATABASE_NAME
 
     # Server-side session configuration
     SESSION_TYPE = os.getenv("SESSION_TYPE", "mongodb")
@@ -36,20 +38,18 @@ class Config:
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
     WTF_CSRF_HEADERS = ["X-CSRFToken", "X-CSRF-Token"]
-    # Cross-origin static frontend + Render API uses signed X-CSRFToken + Origin verification
     WTF_CSRF_SSL_STRICT = False
 
     # Rate limiting
     RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
     RATELIMIT_HEADERS_ENABLED = True
 
-    # Amazon S3 private bucket
-    AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")
-    AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "")
-    AWS_REGION = os.getenv("AWS_REGION", "us-east-1")
-    S3_BUCKET_NAME = os.getenv("S3_BUCKET_NAME", "")
-    MAX_UPLOAD_SIZE = int(os.getenv("MAX_UPLOAD_SIZE", str(10 * 1024 * 1024)))
-    MAX_CONTENT_LENGTH = MAX_UPLOAD_SIZE + (1024 * 1024)  # Allow multipart overhead
+    # GridFS Upload Limits (default 10 MB = 10,485,760 bytes)
+    MAX_UPLOAD_SIZE = int(
+        os.getenv("MAX_UPLOAD_SIZE") or os.getenv("MAX_CONTENT_LENGTH") or str(10 * 1024 * 1024)
+    )
+    MAX_CONTENT_LENGTH = MAX_UPLOAD_SIZE + (1024 * 1024)
+    GRIDFS_BUCKET_NAME = "fs"
 
     # Admin bootstrap & audit checkpoint signing
     ADMIN_BOOTSTRAP_SECRET = os.getenv("ADMIN_BOOTSTRAP_SECRET", "")
@@ -73,11 +73,10 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
     ADMIN_BOOTSTRAP_SECRET = "test-bootstrap-secret-at-least-32-chars"
-    # Deterministic test-only Ed25519 seed/keypair (never used in production)
     AUDIT_SIGNING_KEY_REFERENCE = "test-ed25519-v1"
     AUDIT_SIGNING_PRIVATE_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     AUDIT_CHECKPOINT_INTERVAL = 5
-    S3_BUCKET_NAME = os.getenv("TEST_S3_BUCKET", "trustvault-test-bucket")
     MAX_UPLOAD_SIZE = 2 * 1024 * 1024
     MAX_CONTENT_LENGTH = 3 * 1024 * 1024
-    MONGO_DATABASE = os.getenv("TEST_MONGO_DATABASE", "trustvault_test")
+    DATABASE_NAME = os.getenv("TEST_MONGO_DATABASE", "trustvault_test")
+    MONGO_DATABASE = DATABASE_NAME

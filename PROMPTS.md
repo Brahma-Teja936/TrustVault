@@ -21,3 +21,21 @@ User provided the complete frontend specification and two mandatory Hilos UI vis
 ### Verification Performed
 - Installed `framer-motion`, `react-hook-form`, `@hookform/resolvers`, `zod`, and `recharts`.
 - Ran `npm --prefix frontend run build`: `vite build` succeeded (`2239 modules transformed`).
+
+
+---
+
+## Entry 10 — 2026-12-10 — GridFS Migration, Canonical Sharing/Notifications/Profile APIs & Docs
+
+### Prompt Summary
+User provided an updated Backend Master Prompt switching storage from AWS S3 to **MongoDB GridFS** (₹0 free-tier Vercel + Render + MongoDB Atlas) and requiring modular `database/`, `models/`, `routes/`, `services/`, `middleware/`, `utils/`, `wsgi.py`, plus `/api/shares`, `/api/notifications`, `/api/users/profile`, and full `docs/*.md` documentation without overwriting existing frontend files.
+
+### Architectural & Security Changes
+- **Removed AWS S3 (`boto3`, `moto`)** and implemented **`app/services/gridfs_service.py`** using PyMongo's `GridFSBucket(db, bucket_name="fs")` (`fs.files` + `fs.chunks`), with an isolated `fs.files`/`fs.chunks` test adapter when `db` is `mongomock`.
+- **Reorganized Backend Modules**: Split into `database/` (`connection.py`, `collections.py`, `indexes.py`), `models/` (`user`, `document`, `share`, `audit`, `notification`), `routes/`, `services/`, `middleware/` (`authentication.py`, `error_handler.py`, `security_headers.py`), `utils/` (`validators.py`, `responses.py`, `file_validation.py`), and `wsgi.py`.
+- **Backwards-Compatible Dual Route Support**: Exposed all canonical routes (`/api/shares`, `/api/shares/sent`, `/api/shares/received`, `/api/shares/:id/permission`, `DELETE /api/shares/:id`, `/api/audit-logs`, `/api/audit-logs/verify`, `/api/notifications`, `/api/notifications/:id/read`, `/api/users/profile`) alongside existing frontend routes (`/api/documents/:id/share`, `/api/shares/:id/revoke`, `/api/audit`, `/api/users/search`) without modifying frontend files.
+- **Bug Fixed During Testing**: `ok_response` initially used `status` as a parameter name, colliding with `status="ok"` in `health_routes.py` (resulting in HTTP status `0`). Renamed parameter to `status_code`. Also gated live `TEST_MONGO_URI` in `conftest.py` behind `USE_REAL_MONGO=true` so offline unit tests stay isolated.
+- **Documentation Added**: `docs/architecture.md`, `docs/security.md`, `docs/api-documentation.md`, `docs/database-schema.md`, `docs/workflows.md`, updated `README.md`, `.env.example`, `render.yaml`, and `backend/Procfile`.
+
+### Verification Performed
+- Ran `pytest --cov=app --cov-report=term-missing -v`: **22 passed in 4.09s** (`78%` total statement coverage).

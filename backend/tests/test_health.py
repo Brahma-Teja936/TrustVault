@@ -11,6 +11,8 @@ def test_health_endpoint():
     resp = test_client.get("/api/health")
     assert resp.status_code == 200
     data = resp.get_json()
+    assert data["success"] is True
     assert data["status"] == "ok"
     assert data["service"] == "trustvault-api"
     assert data["database"] == "connected"
+    assert data["storage"] == "gridfs"

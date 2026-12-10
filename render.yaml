@@ -4,7 +4,7 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn run:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
     healthCheckPath: /api/health
     envVars:
       - key: FLASK_ENV
@@ -17,21 +17,13 @@ services:
         value: None
       - key: SECRET_KEY
         sync: false
-      - key: FRONTEND_ORIGIN
+      - key: FRONTEND_URL
         sync: false
       - key: MONGO_URI
         sync: false
-      - key: MONGO_DATABASE
+      - key: DATABASE_NAME
         value: trustvault
-      - key: AWS_ACCESS_KEY_ID
-        sync: false
-      - key: AWS_SECRET_ACCESS_KEY
-        sync: false
-      - key: AWS_REGION
-        value: us-east-1
-      - key: S3_BUCKET_NAME
-        sync: false
-      - key: MAX_UPLOAD_SIZE
+      - key: MAX_CONTENT_LENGTH
         value: "10485760"
       - key: ADMIN_BOOTSTRAP_SECRET
         sync: false
@@ -40,18 +32,4 @@ services:
       - key: AUDIT_SIGNING_PRIVATE_KEY
         sync: false
       - key: AUDIT_SIGNING_PUBLIC_KEY
-        sync: false
-
-  - type: web
-    name: trustvault-web
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm ci && npm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_API_BASE_URL
         sync: false

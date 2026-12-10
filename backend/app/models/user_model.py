@@ -1,0 +1,25 @@
+from app.utils.validators import iso_utc
+
+
+def serialize_user(user_doc: dict | None) -> dict | None:
+    """Return safe public user fields; never include password_hash."""
+    if not user_doc:
+        return None
+    full_name = user_doc.get("full_name") or user_doc.get("name", "")
+    last_login = iso_utc(user_doc.get("last_login") or user_doc.get("last_login_at"))
+    return {
+        "id": str(user_doc["_id"]),
+        "full_name": full_name,
+        "name": full_name,  # Frontend alias
+        "email": user_doc["email"],
+        "phone": user_doc.get("phone", ""),
+        "country": user_doc.get("country", ""),
+        "state": user_doc.get("state", ""),
+        "profile_image_id": str(user_doc["profile_image_id"]) if user_doc.get("profile_image_id") else None,
+        "role": user_doc.get("role", "USER"),
+        "is_active": bool(user_doc.get("is_active", False)),
+        "created_at": iso_utc(user_doc.get("created_at")),
+        "updated_at": iso_utc(user_doc.get("updated_at")),
+        "last_login": last_login,
+        "last_login_at": last_login,  # Frontend alias
+    }

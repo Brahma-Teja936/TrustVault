@@ -1,84 +1,50 @@
 # TrustVault — Confidential Document Sharing Platform
 
-TrustVault is a security-focused enterprise document-sharing platform built as a **Flask 3 modular monolith** with a **React + Vite + Tailwind CSS** frontend, **MongoDB Atlas** for metadata/sessions/audit trails, and a **private Amazon S3 bucket** for encrypted document storage.
+TrustVault is a security-first document-sharing platform built with a **Flask 3 modular monolith** backend, **React + Vite + Tailwind CSS** frontend, and **MongoDB Atlas + GridFS** for zero-cost (`₹0`) persistent storage—with zero external object-storage bills or local temporary file storage.
 
 ---
 
-## Key Features
+## Core Features
 
-- **Server-Side Session Authentication**: `bcrypt` password hashing, `HttpOnly` / `SameSite` / `Secure` (prod) session cookies stored server-side, session ID regeneration on login (anti-session-fixation), CSRF protection (`X-CSRFToken` + `Origin` verification), brute-force rate limiting, and immediate invalidation of disabled user sessions.
-- **Private Amazon S3 Storage**: All uploaded documents are validated by extension allowlist, MIME type, magic-byte/ZIP structure, and bounded size, hashed with SHA-256, stored under unpredictable random keys with `AES256` SSE, and streamed exclusively through Flask (no S3 or presigned URLs are ever exposed).
-- **Recoverable Upload State Machine**: Uploads transition `PENDING` -> `UPLOADED` -> `AVAILABLE` (only after S3 write, metadata save, and audit log succeed), with automatic rollback on partial failures and `flask reconcile-uploads` cleanup.
-- **Centralized Authorization Engine**: Single source of truth (`can_view_document`, `can_download_document`, `can_share_document`, `can_update_share`, `can_revoke_share`, `can_delete_document`, `can_view_audit_logs`) consulted on every request against live MongoDB records (zero cross-request caching).
-- **Immediate Revocation**: Atomic `ACTIVE` -> `REVOKED` updates ensure all subsequent requests—including old document IDs, old URLs, and `/shared-with-me`—are denied immediately.
-- **Tamper-Evident Audit Chain**: Append-only `audit_logs` linked via sequential numbering and canonical SHA-256 `previous_hash` -> `entry_hash`, reinforced by Ed25519 signed checkpoints (`audit_checkpoints`) using keys stored outside MongoDB.
-- **Enterprise React Dashboard**: 12 responsive pages covering authentication, uploads, sharing, revocation confirmation dialogs, safe document viewing, audit verification, and administrator controls.
-
----
-
-## Architecture
-
-```text
-React SPA (Vite + Tailwind CSS)
-        │  HTTPS + HttpOnly Cookie + X-CSRFToken
-        ▼
-Flask 3 Backend (Gunicorn)
-        ├── Request Middleware (request_id, Origin check, live user active check)
-        ├── Centralized Authorization Engine (authorization/service.py)
-        └── Services: auth/ · users/ · documents/ · sharing/ · audit/ · admin/
-        │
-        ├──► MongoDB Atlas (users, documents, shares, sessions, audit_logs, audit_checkpoints)
-        └──► Amazon S3 Private Bucket (SSE-AES256, Block Public Access ON)
-```
-
-See [architecture.md](file:///D:/TEJA/project/TRUSTVAULT/docs/architecture.md) and [THREATS.md](file:///D:/TEJA/project/TRUSTVAULT/docs/THREATS.md) for detailed trust boundaries and threat modeling.
+- **Server-Side Session Authentication**: `bcrypt` password hashing, `HttpOnly` / `SameSite` / `Secure` (prod) server-side sessions in MongoDB, session ID regeneration on login, CSRF protection (`X-CSRFToken` + `Origin` validation), brute-force rate limiting, and immediate session invalidation for disabled accounts.
+- **Private MongoDB GridFS Storage**: Uploaded files are validated by extension allowlist (`.pdf`, `.doc`, `.docx`, `.txt`, `.png`, `.jpg`, `.jpeg`), MIME type, magic-byte/ZIP signature, and bounded size (`MAX_CONTENT_LENGTH`, default 10 MB), checksummed with SHA-256, stored privately in GridFS (`fs.files` + `fs.chunks`), and streamed exclusively through Flask.
+- **Centralized Authorization Engine**: `can_view_document`, `can_download_document`, `can_manage_document`, `can_revoke_share`, and `can_view_audit_logs` evaluate live MongoDB permissions on every request (zero cross-request caching).
+- **Immediate Access Revocation**: `DELETE /api/shares/:id` (and `POST /api/shares/:id/revoke`) atomically marks the share `REVOKED`, logs `ACCESS_REVOKED`, and notifies the recipient. Subsequent requests and old IDs return `404` immediately, and active chunked streams re-check permissions between 64 KiB chunks.
+- **Tamper-Evident Audit Chain**: Append-only `audit_logs` linked via contiguous `sequence_number` and `SHA256(canonical_event_data + previous_hash)`, reinforced by Ed25519 signed checkpoints (`audit_checkpoints`).
+- **Notifications & Profile Management**: Persisted MongoDB `notifications` (`GET /api/notifications`, `PATCH /api/notifications/:id/read`) and protected `GET`/`PATCH /api/users/profile` endpoints.
+- **16-Page Enterprise React UI**: Hilos-styled workspace covering authentication, dashboard, document management, sharing/revocation, audit verification, notifications, profile, settings, error pages, and admin console.
 
 ---
 
-## Technology Stack
-
-- **Frontend**: React 19, Vite 6, Tailwind CSS v4, React Router, Axios, Lucide React
-- **Backend**: Python 3.14, Flask 3, PyMongo, `bcrypt`, `Flask-Session`, `Flask-WTF`, `Flask-Limiter`, `Flask-Talisman`, `Flask-Cors`, `boto3`, `cryptography`, Gunicorn
-- **Database & Storage**: MongoDB Atlas, Amazon S3 (private bucket)
-- **Testing**: Pytest, `pytest-cov`, `mongomock`, `moto[s3]`
-
----
-
-## Folder Structure
+## Architecture & Folder Structure
 
 ```text
 trustvault/
-├── frontend/
-│   ├── src/
-│   │   ├── components/    # ConfirmDialog, Badges, LoadingSpinner, EmptyState
-│   │   ├── context/       # AuthContext, ToastContext
-│   │   ├── layouts/       # Responsive AppLayout sidebar & mobile drawer
-│   │   ├── pages/         # 12 application pages
-│   │   ├── routes/        # ProtectedRoute (auth & admin guards)
-│   │   ├── services/      # Axios client with in-memory CSRF management
-│   │   └── utils/         # Formatting and safe error extraction
-│   ├── .env.example
-│   ├── package.json
-│   └── vite.config.js
+├── frontend/                  # React 19 + Vite + Tailwind CSS (Vercel)
 ├── backend/
 │   ├── app/
-│   │   ├── admin/         # User status management & admin audit view
-│   │   ├── audit/         # SHA-256 hash chain, Ed25519 checkpoints, verification
-│   │   ├── auth/          # Register, login, logout, me, CSRF, admin bootstrap
-│   │   ├── authorization/ # Centralized permission engine
-│   │   ├── documents/     # Validation, S3 client, upload state machine, streaming
-│   │   ├── middleware/    # Per-request ID, Origin check, live active-user check
-│   │   ├── sharing/       # VIEW/DOWNLOAD shares & immediate revocation
-│   │   ├── users/         # User persistence, bcrypt, safe colleague search
-│   │   └── utils/         # Strict validators & ObjectId parsing
-│   ├── tests/             # G1-G5 & security review test suite (31 tests)
+│   │   ├── __init__.py        # Flask app factory + CLI commands
+│   │   ├── config.py          # Environment & test configuration
+│   │   ├── extensions.py      # Session, CSRF, CORS, Limiter, Talisman
+│   │   ├── database/          # connection.py, collections.py, indexes.py
+│   │   ├── models/            # user, document, share, audit, notification serializers
+│   │   ├── routes/            # auth, document, sharing, audit, notification, profile, admin, health
+│   │   ├── services/          # auth, document, gridfs, sharing, authorization, audit, checkpoint, notification, profile, admin
+│   │   ├── middleware/        # authentication.py, error_handler.py, security_headers.py
+│   │   └── utils/             # validators.py, responses.py, file_validation.py
+│   ├── tests/                 # Pytest security suite (22 tests)
 │   ├── Procfile
 │   ├── pytest.ini
 │   ├── requirements.txt
-│   └── run.py
+│   ├── run.py
+│   └── wsgi.py
 ├── docs/
-│   ├── THREATS.md
-│   └── architecture.md
+│   ├── api-documentation.md
+│   ├── architecture.md
+│   ├── database-schema.md
+│   ├── security.md
+│   ├── workflows.md
+│   └── THREATS.md
 ├── render.yaml
 ├── PROMPTS.md
 ├── README.md
@@ -86,49 +52,35 @@ trustvault/
 └── .gitignore
 ```
 
----
-
-## Prerequisites
-
-- Python `3.12+` (developed on `3.14.6`)
-- Node.js `20+` and `npm`
-- MongoDB Atlas cluster (replica set for multi-document transactions)
-- AWS account with a private S3 bucket and least-privilege IAM user
-
----
-
-## External Service Setup
-
-### 1. MongoDB Atlas Configuration
-1. Create a MongoDB Atlas cluster and database `trustvault`.
-2. Create an application database user with `readWrite` privileges on `trustvault` collections—and for stronger audit integrity, configure a custom Atlas role that grants `insert` and `find` (without `update`/`remove`) on `audit_logs` and `audit_checkpoints`.
-3. Add your local IP (or Render egress IPs) to Atlas Network Access and copy the `mongodb+srv://...` connection string into `MONGO_URI`.
-
-### 2. Amazon S3 Private Bucket Configuration
-1. Create a private S3 bucket (e.g., `trustvault-documents-private`).
-2. Enable **Block all public access** (all 4 settings ON).
-3. Enable **Default encryption** (`SSE-S3` / `AES256` or `SSE-KMS`) and optionally **Bucket Versioning**.
-4. Add a bucket policy denying non-TLS (`aws:SecureTransport: false`) requests.
-5. Create a dedicated IAM user/role with permissions limited to:
-   - `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:HeadObject` on `arn:aws:s3:::<bucket>/vault/*`
-   - `s3:GetBucketPublicAccessBlock` on `arn:aws:s3:::<bucket>`
+Documentation details:
+- [Architecture](file:///D:/TEJA/project/TRUSTVAULT/docs/architecture.md)
+- [Database Schema](file:///D:/TEJA/project/TRUSTVAULT/docs/database-schema.md)
+- [API Documentation](file:///D:/TEJA/project/TRUSTVAULT/docs/api-documentation.md)
+- [Security Controls](file:///D:/TEJA/project/TRUSTVAULT/docs/security.md)
+- [Core Workflows](file:///D:/TEJA/project/TRUSTVAULT/docs/workflows.md)
+- [Threat Model](file:///D:/TEJA/project/TRUSTVAULT/docs/THREATS.md)
 
 ---
 
-## Local Setup & Startup
+## Local Setup & Execution
 
 ### 1. Environment Variables
-Copy [.env.example](file:///D:/TEJA/project/TRUSTVAULT/.env.example) to `.env` in the repository root and fill in your secrets:
+Copy [.env.example](file:///D:/TEJA/project/TRUSTVAULT/.env.example) to `.env` (never commit `.env`):
 
-- `SECRET_KEY`: 64-char random hex string
-- `MONGO_URI`, `MONGO_DATABASE`
-- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET_NAME`
-- `ADMIN_BOOTSTRAP_SECRET`: strong random secret (>= 16 chars)
-- `AUDIT_SIGNING_PRIVATE_KEY`, `AUDIT_SIGNING_PUBLIC_KEY`: generate via:
-  ```powershell
-  cd backend
-  .\.venv\Scripts\flask --app run generate-audit-keypair
-  ```
+```env
+FLASK_ENV=development
+SECRET_KEY=<64-char-random-hex>
+MONGO_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+DATABASE_NAME=trustvault
+FRONTEND_URL=http://localhost:5173
+SESSION_COOKIE_SECURE=false
+SESSION_COOKIE_SAMESITE=Lax
+MAX_CONTENT_LENGTH=10485760   # 10 MB upload limit
+RATELIMIT_STORAGE_URI=memory://
+ADMIN_BOOTSTRAP_SECRET=<strong-random-secret>
+AUDIT_SIGNING_PRIVATE_KEY=<from flask --app run generate-audit-keypair>
+AUDIT_SIGNING_PUBLIC_KEY=<from flask --app run generate-audit-keypair>
+```
 
 ### 2. Backend Startup
 ```powershell
@@ -137,13 +89,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe run.py
 ```
-Backend runs at `http://127.0.0.1:5000` (health check: `GET /api/health`).
-
-To bootstrap your first administrator account via CLI:
-```powershell
-cd backend
-.\.venv\Scripts\flask --app run bootstrap-admin
-```
+Backend serves on `http://127.0.0.1:5000` (`GET /api/health`).
 
 ### 3. Frontend Startup
 ```powershell
@@ -151,82 +97,51 @@ cd frontend
 npm install
 npm run dev
 ```
-Frontend runs at `http://localhost:5173` and proxies `/api/*` to `http://127.0.0.1:5000`.
+Frontend serves on `http://localhost:5173`.
 
 ---
 
-## Running Tests & Coverage
+## Running Tests
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing -v
 ```
-- Verified locally with `mongomock` + isolated `moto` S3: **31 passed in 26.12s** (80% statement coverage).
-- To run against a real MongoDB Atlas test database, set `TEST_MONGO_URI` in your environment before running `pytest` (use a dedicated `trustvault_test` database, as the fixture drops it before/after tests).
+- Verified locally with `mongomock` + `fs.files`/`fs.chunks` adapter: **22 passed in 4.09s** (**78% total statement coverage**).
+- To run against a live MongoDB Atlas test database (real `GridFSBucket` + transactions), set `USE_REAL_MONGO=true` and `TEST_MONGO_URI` in `.env` pointing to a dedicated test database (`trustvault_test`).
 
-Frontend production build check:
+Frontend build check:
 ```powershell
 npm --prefix frontend run build
 ```
 
 ---
 
-## Production Deployment (Render + Static Hosting)
+## ₹0 Free-Tier Deployment (Vercel + Render + MongoDB Atlas)
 
-A Render Blueprint is provided in [render.yaml](file:///D:/TEJA/project/TRUSTVAULT/render.yaml) and [Procfile](file:///D:/TEJA/project/TRUSTVAULT/backend/Procfile).
+### 1. MongoDB Atlas (Free M0 Tier)
+- Create a free M0 cluster, database `trustvault`, and an application DB user (with restricted `audit_logs` permissions where supported).
+- Allow Render outbound access in **Network Access**.
 
-1. **Backend (Render Web Service)**:
-   - Root Directory: `backend`
-   - Build Command: `pip install -r requirements.txt`
-   - Start Command: `gunicorn run:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT`
-   - Set environment variables: `FLASK_ENV=production`, `SESSION_TYPE=mongodb`, `SESSION_COOKIE_SECURE=true`, `SESSION_COOKIE_SAMESITE=None` (required for cross-origin static frontend + API over HTTPS), `FRONTEND_ORIGIN=https://<your-frontend-domain>`, `SECRET_KEY`, `MONGO_URI`, AWS credentials/bucket, `ADMIN_BOOTSTRAP_SECRET`, and `AUDIT_SIGNING_PRIVATE_KEY`/`PUBLIC_KEY`.
-2. **Frontend (Render Static Site / Vercel / Netlify)**:
-   - Root Directory: `frontend`
-   - Build Command: `npm ci && npm run build`
-   - Publish Directory: `dist`
-   - Set `VITE_API_BASE_URL=https://<your-render-backend-domain>` and configure SPA rewrite `/* -> /index.html`.
-3. **Post-Deploy Verification Checklist**:
-   - Confirm `GET https://<backend>/api/health` returns `database: connected`.
-   - Register, log in, upload a PDF, share as `VIEW` and `DOWNLOAD`, test revocation, and verify `GET /api/audit/verify`.
+### 2. Backend on Render (Free Web Service)
+- Connect your GitHub repo using [render.yaml](file:///D:/TEJA/project/TRUSTVAULT/render.yaml) (or manually set Root Directory: `backend`, Build: `pip install -r requirements.txt`, Start: `gunicorn wsgi:app --workers 2 --threads 4 --bind 0.0.0.0:$PORT`).
+- Configure Render Environment Variables:
+  - `FLASK_ENV=production`
+  - `SESSION_TYPE=mongodb`
+  - `SESSION_COOKIE_SECURE=true`
+  - `SESSION_COOKIE_SAMESITE=None` *(required for cross-site Vercel <-> Render HTTPS cookies)*
+  - `FRONTEND_URL=https://<your-app>.vercel.app`
+  - `SECRET_KEY`, `MONGO_URI`, `DATABASE_NAME=trustvault`, `MAX_CONTENT_LENGTH=10485760`, `ADMIN_BOOTSTRAP_SECRET`, `AUDIT_SIGNING_PRIVATE_KEY`, `AUDIT_SIGNING_PUBLIC_KEY`.
+- **Render Free-Tier Cold-Start Limitation**: Render's free web service spins down after ~15 minutes of inactivity, causing the first request after idle to take 30–60 seconds to wake up. Health checks at `/api/health` confirm readiness once warm.
 
----
-
-## API Endpoint Summary
-
-| Group | Method & Path | Purpose |
-|---|---|---|
-| Health | `GET /api/health` | Service & MongoDB connectivity status |
-| Auth | `GET /api/auth/csrf-token` | Issue session-bound CSRF token |
-| Auth | `POST /api/auth/register` | Register standard `USER` account |
-| Auth | `POST /api/auth/login` | Authenticate, regenerate session ID |
-| Auth | `POST /api/auth/logout` | Clear server-side session & cookie |
-| Auth | `GET /api/auth/me` | Return active authenticated user |
-| Auth | `POST /api/auth/bootstrap-admin` | Create `ADMIN` using bootstrap secret |
-| Documents | `POST /api/documents/upload` | Validate, hash, upload to private S3 |
-| Documents | `GET /api/documents` | List owner's available documents |
-| Documents | `GET /api/documents/shared-with-me` | List active shared documents |
-| Documents | `GET /api/documents/<id>` | Authorized document metadata |
-| Documents | `GET /api/documents/<id>/view` | Inline stream / Office safe text preview |
-| Documents | `GET /api/documents/<id>/download` | Attachment download stream (`OWNER`/`DOWNLOAD`) |
-| Documents | `DELETE /api/documents/<id>` | Soft-delete, revoke shares, remove S3 object |
-| Sharing | `GET /api/users/search?email=...` | Search active colleagues by email |
-| Sharing | `POST /api/documents/<id>/share` | Grant or update `VIEW`/`DOWNLOAD` share |
-| Sharing | `GET /api/documents/<id>/shares` | List shares for owned document |
-| Sharing | `PATCH /api/shares/<share_id>` | Update active share permission (owner) |
-| Sharing | `POST /api/shares/<share_id>/revoke` | Immediately revoke share |
-| Audit | `GET /api/audit` | Scoped audit trail (user or global admin) |
-| Audit | `GET /api/audit/documents/<id>` | Document audit trail (owner or admin) |
-| Audit | `GET /api/audit/verify` | Verify hash chain & Ed25519 checkpoints |
-| Audit | `POST /api/audit/checkpoints` | Create signed checkpoint (`ADMIN`) |
-| Admin | `GET /api/admin/users` | List all accounts (`ADMIN`) |
-| Admin | `PATCH /api/admin/users/<id>/status` | Activate/disable user (`ADMIN`) |
-| Admin | `GET /api/admin/audit` | Global audit + verification (`ADMIN`) |
+### 3. Frontend on Vercel (Free Hobby Tier)
+- Import `frontend/` root directory on Vercel, set `VITE_API_BASE_URL=https://<your-render-api>.onrender.com`, and deploy.
 
 ---
 
 ## Known Limitations
 
-- **Previously Downloaded Copies**: Revocation blocks all subsequent server-mediated requests immediately, but cannot erase local copies or screenshots already captured by an authorized user before revocation.
-- **In-Flight Streams**: A download stream already authorized and transmitting before revocation commits may finish; all requests checked after revocation commits are denied (`404`).
-- **Audit Immutability**: Hash-chaining + Ed25519 signed checkpoints detect tampering when signing keys are isolated from MongoDB, but cannot physically block a full database admin from modifying DB records if DB permissions are overly permissive.
-- **Download Audit Semantics**: `DOCUMENT_DOWNLOAD` records authorized server stream dispatch rather than guaranteed 100% client-side disk write.
+- **Previously Downloaded Copies**: Immediate revocation blocks all subsequent server-mediated requests, but cannot erase local files or screenshots already captured by an authorized user before revocation.
+- **In-Flight Stream Buffers**: Mid-stream revocation stops further 64 KiB GridFS chunks from being read, though bytes already flushed to the OS/client socket cannot be unsent.
+- **Audit Immutability**: A hash chain inside MongoDB detects tampering, **but cannot prevent an attacker with full MongoDB admin privileges from rewriting the chain** unless external Ed25519 checkpoint keys are kept outside MongoDB and DB roles restrict updates/deletes on `audit_logs`.
+- **MongoDB M0 Free-Tier Storage**: Atlas M0 free tier provides 512 MB total storage shared across metadata, sessions, audit logs, and GridFS `fs.chunks`.

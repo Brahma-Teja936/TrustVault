@@ -1,0 +1,420 @@
+import io
+import os
+import secrets
+import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+from datetime import timedelta
+from flask import Response
+
+from app.models.document_model import serialize_document
+from app.services.audit_service import record_event
+from app.services.authorization_service import (
+    can_download_document,
+    can_manage_document,
+    can_view_document,
+)
+from app.services.gridfs_service import (
+    delete_file_from_gridfs,
+    open_gridfs_stream,
+    store_file_in_gridfs,
+)
+from app.utils.file_validation import INLINE_VIEWABLE_EXTENSIONS, validate_uploaded_file
+from app.utils.validators import iso_utc, parse_object_id, utc_now
+
+
+def _generate_internal_filename(ext: str) -> str:
+    return f"{uuid.uuid4().hex}_{secrets.token_hex(8)}{ext}"
+
+
+def _extract_word_preview_text(ext: str, raw_bytes: bytes) -> str:
+    """Extract safe plain-text preview for .docx/.doc without triggering a binary download in /view."""
+    if ext == ".docx":
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+                xml_bytes = zf.read("word/document.xml")
+                root = ET.fromstring(xml_bytes)
+                paragraphs = []
+                for p in root.iter():
+                    if p.tag.endswith("}p"):
+                        texts = [node.text for node in p.iter() if node.tag.endswith("}t") and node.text]
+                        if texts:
+                            paragraphs.append("".join(texts))
+                return "\n".join(paragraphs) or "(Empty document)"
+        except Exception:
+            return "(Preview unavailable for this DOCX structure)"
+    return "(Legacy .doc binary preview unavailable inline; DOWNLOAD permission required to open locally.)"
+
+
+def upload_document(
+    db,
+    *,
+    owner: dict,
+    file_storage,
+    max_size: int,
+    description: str = "",
+    bucket_name: str = "fs",
+    request_id: str | None = None,
+):
+    """
+    Recoverable GridFS upload workflow: PENDING -> UPLOADED -> AVAILABLE (or FAILED).
+    Cleans up GridFS file if metadata persistence or audit logging fails.
+    """
+    validated, err, status_code = validate_uploaded_file(file_storage, max_size=max_size)
+    if err:
+        record_event(
+            db,
+            action="DOCUMENT_UPLOADED",
+            outcome="FAILURE",
+            actor_id=owner["_id"],
+            actor_role=owner.get("role", "USER"),
+            request_id=request_id,
+            details={"reason": err},
+        )
+        return None, err, status_code
+
+    safe_desc = description.strip()[:500] if isinstance(description, str) else ""
+    generated_filename = _generate_internal_filename(validated["file_extension"])
+    now = utc_now()
+
+    doc_record = {
+        "owner_id": owner["_id"],
+        "filename": generated_filename,
+        "original_filename": validated["original_filename"],
+        "file_id": None,
+        "file_extension": validated["file_extension"],
+        "content_type": validated["content_type"],
+        "file_size": validated["file_size"],
+        "checksum_sha256": validated["checksum_sha256"],
+        "description": safe_desc,
+        "upload_status": "PENDING",
+        "created_at": now,
+        "updated_at": now,
+        "deleted_at": None,
+    }
+    insert_res = db.documents.insert_one(doc_record)
+    doc_record["_id"] = insert_res.inserted_id
+
+    file_id = None
+    try:
+        file_id = store_file_in_gridfs(
+            db,
+            generated_filename=generated_filename,
+            content=validated["content"],
+            content_type=validated["content_type"],
+            owner_id=owner["_id"],
+            checksum_sha256=validated["checksum_sha256"],
+            bucket_name=bucket_name,
+        )
+    except Exception:
+        db.documents.update_one(
+            {"_id": doc_record["_id"]},
+            {"$set": {"upload_status": "FAILED", "updated_at": utc_now(), "cleanup_completed": True}},
+        )
+        record_event(
+            db,
+            action="DOCUMENT_UPLOADED",
+            outcome="FAILURE",
+            actor_id=owner["_id"],
+            actor_role=owner.get("role", "USER"),
+            document_id=doc_record["_id"],
+            request_id=request_id,
+            details={"reason": "gridfs_upload_failed"},
+        )
+        return None, "Failed to store document in GridFS.", 502
+
+    try:
+        db.documents.update_one(
+            {"_id": doc_record["_id"]},
+            {"$set": {"file_id": file_id, "upload_status": "UPLOADED", "updated_at": utc_now()}},
+        )
+        record_event(
+            db,
+            action="DOCUMENT_UPLOADED",
+            outcome="SUCCESS",
+            actor_id=owner["_id"],
+            actor_role=owner.get("role", "USER"),
+            document_id=doc_record["_id"],
+            request_id=request_id,
+            details={
+                "filename": validated["original_filename"],
+                "file_size": validated["file_size"],
+                "checksum_sha256": validated["checksum_sha256"],
+            },
+        )
+        final_ts = utc_now()
+        db.documents.update_one(
+            {"_id": doc_record["_id"]},
+            {"$set": {"upload_status": "AVAILABLE", "updated_at": final_ts}},
+        )
+        doc_record["file_id"] = file_id
+        doc_record["upload_status"] = "AVAILABLE"
+        doc_record["updated_at"] = final_ts
+        return doc_record, None, 201
+    except Exception:
+        cleaned = delete_file_from_gridfs(db, file_id, bucket_name=bucket_name) if file_id else True
+        db.documents.update_one(
+            {"_id": doc_record["_id"]},
+            {
+                "$set": {
+                    "upload_status": "FAILED",
+                    "updated_at": utc_now(),
+                    "cleanup_completed": cleaned,
+                }
+            },
+        )
+        return None, "Document upload failed during metadata finalization.", 500
+
+
+def reconcile_incomplete_uploads(db, bucket_name: str = "fs", older_than_seconds: int = 300) -> int:
+    """Clean up orphaned GridFS files from incomplete or failed uploads."""
+    cutoff = utc_now() - timedelta(seconds=older_than_seconds)
+    stale = db.documents.find(
+        {
+            "upload_status": {"$in": ["PENDING", "UPLOADED", "FAILED"]},
+            "cleanup_completed": {"$ne": True},
+            "updated_at": {"$lte": cutoff},
+        }
+    )
+    cleaned_count = 0
+    for doc in stale:
+        ok = True
+        if doc.get("file_id") is not None:
+            ok = delete_file_from_gridfs(db, doc["file_id"], bucket_name=bucket_name)
+        if ok:
+            db.documents.update_one(
+                {"_id": doc["_id"]},
+                {"$set": {"upload_status": "FAILED", "cleanup_completed": True, "updated_at": utc_now()}},
+            )
+            cleaned_count += 1
+    return cleaned_count
+
+
+def list_owner_documents(db, owner_id) -> list[dict]:
+    docs = list(
+        db.documents.find(
+            {"owner_id": owner_id, "upload_status": "AVAILABLE", "deleted_at": None}
+        ).sort("created_at", -1)
+    )
+    result = []
+    for doc in docs:
+        active_shares = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
+        result.append(serialize_document(doc, permission="OWNER", share_count=active_shares))
+    return result
+
+
+def list_shared_with_user(db, user_id) -> list[dict]:
+    shares = list(
+        db.shares.find({"recipient_id": user_id, "status": "ACTIVE"}).sort("created_at", -1)
+    )
+    if not shares:
+        return []
+
+    doc_ids = [s["document_id"] for s in shares]
+    docs_by_id = {
+        d["_id"]: d
+        for d in db.documents.find(
+            {"_id": {"$in": doc_ids}, "upload_status": "AVAILABLE", "deleted_at": None}
+        )
+    }
+    owner_ids = list({d["owner_id"] for d in docs_by_id.values()})
+    owners_by_id = {
+        u["_id"]: u
+        for u in db.users.find({"_id": {"$in": owner_ids}}, {"full_name": 1, "name": 1, "email": 1})
+    }
+
+    items = []
+    for share in shares:
+        doc = docs_by_id.get(share["document_id"])
+        if doc is None:
+            continue
+        owner = owners_by_id.get(doc["owner_id"])
+        owner_name = (owner.get("full_name") or owner.get("name", "Unknown")) if owner else "Unknown"
+        serialized = serialize_document(doc, permission=share["permission"])
+        serialized["share_id"] = str(share["_id"])
+        serialized["shared_at"] = iso_utc(share.get("created_at"))
+        serialized["owner"] = {
+            "id": str(doc["owner_id"]),
+            "full_name": owner_name,
+            "name": owner_name,
+            "email": owner["email"] if owner else "",
+        }
+        items.append(serialized)
+    return items
+
+
+def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | None, int, str | None]:
+    doc_oid = parse_object_id(document_id_raw)
+    if doc_oid is None:
+        return None, 404, "Document not found."
+
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    allowed, status_code, reason = can_view_document(db, user, doc)
+    if not allowed:
+        return None, status_code, reason
+
+    permission = "OWNER" if reason == "owner" else reason.split(":", 1)[-1]
+    share_count = None
+    if permission == "OWNER":
+        share_count = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
+    return serialize_document(doc, permission=permission, share_count=share_count), 200, None
+
+
+def stream_document_response(
+    db,
+    *,
+    user: dict,
+    document_id_raw: str,
+    mode: str,
+    bucket_name: str = "fs",
+    request_id: str | None = None,
+) -> tuple[Response | None, int, str | None]:
+    """
+    Authorize, open GridFS stream, record mandatory audit event, and stream chunks
+    through Flask while checking permission between chunks so mid-stream revocation
+    halts remaining chunks where feasible.
+    """
+    doc_oid = parse_object_id(document_id_raw)
+    if doc_oid is None:
+        return None, 404, "Document not found."
+
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+
+    if mode == "view":
+        allowed, status_code, reason = can_view_document(db, user, doc)
+        audit_action = "DOCUMENT_VIEWED"
+    elif mode == "download":
+        allowed, status_code, reason = can_download_document(db, user, doc)
+        audit_action = "DOCUMENT_DOWNLOADED"
+    else:
+        return None, 400, "Invalid access mode."
+
+    if not allowed:
+        if doc is not None:
+            record_event(
+                db,
+                action="ACCESS_DENIED",
+                outcome="DENIED",
+                actor_id=user["_id"],
+                actor_role=user.get("role", "USER"),
+                document_id=doc["_id"],
+                request_id=request_id,
+                details={"attempted_action": audit_action, "reason": reason},
+            )
+        return None, status_code, reason
+
+    try:
+        grid_stream = open_gridfs_stream(db, doc["file_id"], bucket_name=bucket_name)
+    except Exception:
+        return None, 502, "Unable to retrieve document from GridFS storage."
+
+    try:
+        record_event(
+            db,
+            action=audit_action,
+            outcome="SUCCESS",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            document_id=doc["_id"],
+            request_id=request_id,
+            details={
+                "delivery_stage": "stream_dispatched",
+                "access_basis": reason,
+                "file_size": doc["file_size"],
+            },
+        )
+    except Exception:
+        grid_stream.close()
+        return None, 500, "Audit logging failed; access denied."
+
+    safe_name = doc["original_filename"].replace('"', "_")
+
+    if mode == "view" and doc["file_extension"] not in INLINE_VIEWABLE_EXTENSIONS:
+        raw_bytes = grid_stream.read()
+        grid_stream.close()
+        preview_text = _extract_word_preview_text(doc["file_extension"], raw_bytes)
+        resp = Response(preview_text.encode("utf-8"), status=200, mimetype="text/plain; charset=utf-8")
+        resp.headers["Content-Disposition"] = f'inline; filename="{safe_name}.txt"'
+        resp.headers["Cache-Control"] = "private, no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp, 200, None
+
+    disposition = "inline" if mode == "view" else "attachment"
+    auth_checker = can_view_document if mode == "view" else can_download_document
+
+    def _generate():
+        try:
+            while True:
+                # Re-verify live permission before emitting each 64 KiB chunk
+                still_allowed, _, _ = auth_checker(db, user, doc["_id"])
+                if not still_allowed:
+                    break
+                chunk = grid_stream.read(65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            grid_stream.close()
+
+    resp = Response(_generate(), status=200, mimetype=doc["content_type"])
+    resp.headers["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
+    resp.headers["Cache-Control"] = "private, no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Length"] = str(doc["file_size"])
+    return resp, 200, None
+
+
+def delete_document(
+    db,
+    *,
+    user: dict,
+    document_id_raw: str,
+    bucket_name: str = "fs",
+    request_id: str | None = None,
+):
+    """Owner-only deletion: verify ownership, remove GridFS file, revoke shares, audit."""
+    doc_oid = parse_object_id(document_id_raw)
+    if doc_oid is None:
+        return False, 404, "Document not found."
+
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None})
+    allowed, status_code, reason = can_manage_document(db, user, doc)
+    if not allowed:
+        if doc is not None:
+            record_event(
+                db,
+                action="ACCESS_DENIED",
+                outcome="DENIED",
+                actor_id=user["_id"],
+                actor_role=user.get("role", "USER"),
+                document_id=doc["_id"],
+                request_id=request_id,
+                details={"attempted_action": "DOCUMENT_DELETED", "reason": reason},
+            )
+        return False, status_code, reason
+
+    gridfs_deleted = True
+    if doc.get("file_id") is not None:
+        gridfs_deleted = delete_file_from_gridfs(db, doc["file_id"], bucket_name=bucket_name)
+
+    now = utc_now()
+    db.documents.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"deleted_at": now, "updated_at": now}},
+    )
+    db.shares.update_many(
+        {"document_id": doc["_id"], "status": "ACTIVE"},
+        {"$set": {"status": "REVOKED", "revoked_at": now, "revoked_by": user["_id"], "updated_at": now}},
+    )
+
+    record_event(
+        db,
+        action="DOCUMENT_DELETED",
+        outcome="SUCCESS",
+        actor_id=user["_id"],
+        actor_role=user.get("role", "USER"),
+        document_id=doc["_id"],
+        request_id=request_id,
+        details={"gridfs_deleted": gridfs_deleted, "access_basis": reason},
+    )
+    return True, 200, "Document deleted."
