@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { authApi, setCsrfToken } from "../services/api";
+import { authService } from "../services/authService";
 
 const AuthContext = createContext(null);
 
@@ -9,12 +9,9 @@ export function AuthProvider({ children }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const resp = await authApi.me();
-      setUser(resp.data?.user || null);
-      if (resp.data?.csrf_token) {
-        setCsrfToken(resp.data.csrf_token);
-      }
-      return resp.data?.user || null;
+      const data = await authService.me();
+      setUser(data?.user || null);
+      return data?.user || null;
     } catch {
       setUser(null);
       return null;
@@ -28,25 +25,20 @@ export function AuthProvider({ children }) {
   }, [refreshUser]);
 
   const login = async (email, password) => {
-    const resp = await authApi.login({ email, password });
-    setUser(resp.data?.user || null);
-    if (resp.data?.csrf_token) {
-      setCsrfToken(resp.data.csrf_token);
-    }
-    return resp.data;
+    const data = await authService.login({ email, password });
+    setUser(data?.user || null);
+    return data;
   };
 
   const register = async (name, email, password) => {
-    const resp = await authApi.register({ name, email, password });
-    return resp.data;
+    return authService.register({ name, email, password });
   };
 
   const logout = async () => {
     try {
-      await authApi.logout();
+      await authService.logout();
     } finally {
       setUser(null);
-      setCsrfToken(null);
     }
   };
 

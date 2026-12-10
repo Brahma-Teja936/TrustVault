@@ -1,0 +1,26 @@
+:root {
+  --tv-bg-main: #f5f5f5;
+  --tv-bg-canvas: #ffffff;
+  --tv-surface: #ffffff;
+  --tv-border: #ebebeb;
+  --tv-border-strong: #dedede;
+
+  --tv-text-primary: #171717;
+  --tv-text-secondary: #6b7280;
+  --tv-text-muted: #9ca3af;
+
+  /* Hilos Pastel Stat Tokens (Screenshot 45) */
+  --tv-peach: #f6b39f;
+  --tv-yellow: #f5df91;
+  --tv-pink: #f1c5d8;
+  --tv-blue: #b6d4ef;
+
+  /* Hilos Soft Panel Containers (Screenshot 45) */
+  --tv-panel-blue: #f0f6fb;
+  --tv-panel-pink: #fff2f0;
+  --tv-panel-yellow: #fbf8e9;
+}
+
+.font-editorial {
+  font-family: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
+}

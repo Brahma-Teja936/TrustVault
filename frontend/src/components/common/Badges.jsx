@@ -1,0 +1,115 @@
+import { Download, Eye, Lock, Shield } from "lucide-react";
+
+export function PermissionBadge({ permission }) {
+  if (permission === "OWNER") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-xs font-medium text-[#171717] border border-[#E5E7EB]">
+        <Shield className="w-3 h-3" />
+        Owner
+      </span>
+    );
+  }
+  if (permission === "DOWNLOAD") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/80">
+        <Download className="w-3 h-3" />
+        Download
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-[#F0F6FB] px-2.5 py-0.5 text-xs font-medium text-sky-800 border border-[#B6D4EF]/70">
+      <Eye className="w-3 h-3" />
+      View Only
+    </span>
+  );
+}
+
+export function StatusBadge({ status }) {
+  if (status === "ACTIVE" || status === true || status === "AVAILABLE") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200/80">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+        {status === "AVAILABLE" ? "Private" : "Active"}
+      </span>
+    );
+  }
+  if (status === "PRIVATE") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F5] px-2.5 py-0.5 text-xs font-medium text-[#525252] border border-[#E5E5E5]">
+        <Lock className="w-3 h-3" />
+        Private
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 border border-rose-200/80">
+      <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+      {status === "REVOKED" ? "Revoked" : "Disabled"}
+    </span>
+  );
+}
+
+export function OutcomeBadge({ outcome }) {
+  if (outcome === "SUCCESS") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 border border-emerald-200/80">
+        Success
+      </span>
+    );
+  }
+  if (outcome === "DENIED") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200/80">
+        Denied
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-medium text-rose-700 border border-rose-200/80">
+      {outcome || "Failure"}
+    </span>
+  );
+}
+
+const ACTION_BADGE_MAP = {
+  LOGIN_SUCCESS: { label: "Login", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
+  LOGIN_FAILURE: { label: "Unauthorized Attempt", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  REGISTER: { label: "Register", cls: "bg-[#F5F5F5] text-[#171717] border-[#E5E5E5]" },
+  LOGOUT: { label: "Logout", cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]" },
+  DOCUMENT_UPLOAD: { label: "Upload", cls: "bg-[#FBF8E9] text-amber-900 border-[#F5DF91]" },
+  DOCUMENT_VIEW: { label: "View", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
+  DOCUMENT_DOWNLOAD: { label: "Download", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  DOCUMENT_SHARE: { label: "Share", cls: "bg-[#FFF2F0] text-rose-800 border-[#F1C5D8]" },
+  DOCUMENT_REVOKE: { label: "Access Revoked", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  DOCUMENT_DELETE: { label: "Deleted", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  AUDIT_LOG_VIEW: { label: "Audit View", cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]" },
+  AUDIT_INTEGRITY_CHECK: { label: "Integrity Check", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  ADMIN_ACTION: { label: "Admin Action", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+};
+
+export function AuditActionBadge({ action, outcome, metadata }) {
+  if (outcome === "DENIED") {
+    return (
+      <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium bg-rose-50 text-rose-700 border-rose-200">
+        Unauthorized Attempt
+      </span>
+    );
+  }
+  if (action === "DOCUMENT_SHARE" && metadata?.operation?.includes("update")) {
+    return (
+      <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium bg-[#FBF8E9] text-amber-900 border-[#F5DF91]">
+        Permission Changed
+      </span>
+    );
+  }
+  const info = ACTION_BADGE_MAP[action] || {
+    label: action,
+    cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]",
+  };
+  return (
+    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium ${info.cls}`}>
+      {info.label}
+    </span>
+  );
+}

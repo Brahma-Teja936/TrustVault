@@ -1,14 +1,14 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { LoadingSpinner } from "../components/LoadingSpinner";
+import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 
 export function ProtectedRoute({ requireAdmin = false }) {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <LoadingSpinner label="Verifying session..." />
+      <div className="min-h-screen bg-[#F5F5F5] p-8 max-w-5xl mx-auto">
+        <LoadingSkeleton rows={4} />
       </div>
     );
   }
@@ -18,7 +18,7 @@ export function ProtectedRoute({ requireAdmin = false }) {
   }
 
   if (requireAdmin && user.role !== "ADMIN") {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/unauthorized" replace />;
   }
 
   return <Outlet />;

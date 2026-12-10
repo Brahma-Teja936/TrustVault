@@ -1,0 +1,264 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Download, Eye, Lock, Share2, ShieldAlert, Trash2 } from "lucide-react";
+import { documentService } from "../services/documentService";
+import { sharingService } from "../services/sharingService";
+import { useToast } from "../context/ToastContext";
+import { Button } from "../components/common/Button";
+import { PermissionBadge, StatusBadge } from "../components/common/Badges";
+import { ConfirmDialog } from "../components/common/ConfirmDialog";
+import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
+import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
+
+export function DocumentDetails() {
+  const { id } = useParams();
+  const toast = useToast();
+  const navigate = useNavigate();
+
+  const [doc, setDoc] = useState(null);
+  const [shares, setShares] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [blobUrl, setBlobUrl] = useState(null);
+  const [textContent, setTextContent] = useState(null);
+  const [loadingView, setLoadingView] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const metadata = await documentService.getMetadata(id);
+        if (!active) return;
+        setDoc(metadata);
+        if (metadata?.permission === "OWNER") {
+          const shareList = await sharingService.listDocumentShares(id, false);
+          if (active) setShares(shareList);
+        }
+      } catch (err) {
+        if (active) {
+          setError(extractErrorMessage(err, "Document not found or access denied."));
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    return () => {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [blobUrl]);
+
+  const handleViewDocument = async () => {
+    setLoadingView(true);
+    try {
+      const blob = await documentService.viewBlob(id);
+      const ext = (doc?.file_extension || "").toLowerCase();
+      if ([".txt", ".csv", ".docx", ".xlsx"].includes(ext)) {
+        setTextContent(await blob.text());
+        setBlobUrl(null);
+      } else {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        setBlobUrl(URL.createObjectURL(blob));
+        setTextContent(null);
+      }
+      setViewerOpen(true);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Access denied or revoked."));
+    } finally {
+      setLoadingView(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    try {
+      const blob = await documentService.downloadBlob(id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = doc.original_filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${doc.original_filename}`);
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Download denied by server."));
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      await documentService.remove(id);
+      toast.success("Document deleted.");
+      navigate("/documents");
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to delete document."));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (loading) return <LoadingSkeleton rows={4} />;
+
+  if (error) {
+    return (
+      <div className="max-w-lg mx-auto mt-8 rounded-2xl border border-rose-200 bg-white p-8 text-center">
+        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[#FFF2F0] text-rose-600">
+          <ShieldAlert className="w-5 h-5" />
+        </div>
+        <h1 className="text-lg font-semibold text-[#171717]">Access Denied or Not Found</h1>
+        <p className="mt-1.5 text-sm text-[#6B7280]">{error}</p>
+        <div className="mt-5">
+          <Link to="/dashboard">
+            <Button>Back to Dashboard</Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isOwner = doc?.permission === "OWNER";
+  const canDownload = isOwner || doc?.permission === "DOWNLOAD";
+  const ext = (doc?.file_extension || "").toLowerCase();
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            to={isOwner ? "/documents" : "/shared-with-me"}
+            className="rounded-lg p-1.5 text-[#525252] hover:bg-white border border-transparent hover:border-[#EBEBEB]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold text-[#171717] truncate">{doc.original_filename}</h1>
+            <div className="flex items-center gap-2 mt-1">
+              <PermissionBadge permission={doc.permission} />
+              <StatusBadge status={isOwner && shares.length > 0 ? "ACTIVE" : "PRIVATE"} />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button onClick={handleViewDocument} disabled={loadingView}>
+            <Eye className="w-4 h-4" />
+            {loadingView ? "Opening..." : viewerOpen ? "Refresh Preview" : "View Document"}
+          </Button>
+          {canDownload ? (
+            <Button variant="outline" onClick={handleDownload}>
+              <Download className="w-4 h-4" />
+              Download
+            </Button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#EBEBEB] bg-white px-3 py-2 text-xs text-[#6B7280]">
+              <Lock className="w-3.5 h-3.5" />
+              View Only
+            </span>
+          )}
+          {isOwner && (
+            <>
+              <Link to={`/documents/${id}/sharing`}>
+                <Button variant="soft">
+                  <Share2 className="w-4 h-4" />
+                  Share
+                </Button>
+              </Link>
+              <Button variant="dangerSoft" onClick={() => setConfirmDeleteOpen(true)}>
+                <Trash2 className="w-4 h-4" />
+                Delete
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Metadata Panel */}
+      <div className="rounded-2xl border border-[#EBEBEB] bg-white p-6 shadow-2xs">
+        <h2 className="text-sm font-semibold text-[#171717] mb-4">Document Metadata</h2>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-sm">
+          <div>
+            <dt className="text-xs text-[#737373]">File Type</dt>
+            <dd className="font-medium text-[#171717] mt-0.5 uppercase">
+              {doc.file_extension?.replace(".", "")} ({doc.mime_type})
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#737373]">File Size</dt>
+            <dd className="font-medium text-[#171717] mt-0.5">{formatBytes(doc.file_size)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#737373]">Upload Date</dt>
+            <dd className="font-medium text-[#171717] mt-0.5">{formatDateTime(doc.created_at)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#737373]">Owner</dt>
+            <dd className="font-medium text-[#171717] mt-0.5">
+              {isOwner ? "You (Owner)" : `Owner ID ${doc.owner_id}`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#737373]">Sharing Status</dt>
+            <dd className="font-medium text-[#171717] mt-0.5">
+              {isOwner ? (shares.length > 0 ? `Shared with ${shares.length} user(s)` : "Private") : `Granted ${doc.permission}`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#737373]">SHA-256 Checksum</dt>
+            <dd className="font-mono text-xs text-[#525252] break-all mt-0.5">{doc.sha256_checksum}</dd>
+          </div>
+        </dl>
+      </div>
+
+      {/* Authenticated Stream Viewer */}
+      {viewerOpen && (
+        <div className="rounded-2xl border border-[#EBEBEB] bg-white p-5 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#171717]">Secure Document Preview</h2>
+            <span className="text-xs text-[#737373]">Streamed via authenticated Flask backend</span>
+          </div>
+
+          {textContent !== null && (
+            <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-xl bg-[#FAFAFA] p-4 font-mono text-xs text-[#171717] border border-[#EBEBEB]">
+              {textContent}
+            </pre>
+          )}
+          {blobUrl && ext === ".pdf" && (
+            <iframe
+              src={canDownload ? blobUrl : `${blobUrl}#toolbar=0&navpanes=0`}
+              title={doc.original_filename}
+              className="w-full h-[72vh] rounded-xl border border-[#EBEBEB]"
+            />
+          )}
+          {blobUrl && [".png", ".jpg", ".jpeg"].includes(ext) && (
+            <div className="flex justify-center bg-[#FAFAFA] rounded-xl p-4 border border-[#EBEBEB]">
+              <img src={blobUrl} alt={doc.original_filename} className="max-h-[70vh] object-contain rounded-lg" />
+            </div>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title="Delete Document?"
+        message={`Deleting "${doc.original_filename}" revokes all active shares immediately and removes the stored object.`}
+        confirmLabel="Delete Document"
+        loading={deleting}
+        onConfirm={handleDelete}
+        onCancel={() => setConfirmDeleteOpen(false)}
+      />
+    </div>
+  );
+}

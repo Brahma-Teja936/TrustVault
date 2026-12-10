@@ -24,6 +24,16 @@ export function formatDateTime(isoString) {
   });
 }
 
+export function formatShortDate(isoString) {
+  if (!isoString) return "—";
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return isoString;
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function extractErrorMessage(err, fallback = "Something went wrong. Please try again.") {
   return err?.response?.data?.error || err?.message || fallback;
 }
