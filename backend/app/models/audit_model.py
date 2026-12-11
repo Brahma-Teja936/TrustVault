@@ -42,7 +42,12 @@ def serialize_audit_events(db, events: list[dict]) -> list[dict]:
                 "actor_email": actor_info["email"] if actor_info else None,
                 "action": ev["action"],
                 "document_id": ev.get("document_id"),
-                "document_filename": docs_map.get(ev.get("document_id")) if ev.get("document_id") else None,
+                "document_filename": (
+                    docs_map.get(ev.get("document_id"))
+                    or (details.get("filename") if isinstance(details, dict) else None)
+                )
+                if ev.get("document_id")
+                else None,
                 "target_user_id": ev.get("target_user_id"),
                 "target_user_email": target_info["email"] if target_info else None,
                 "timestamp": ev["timestamp"],

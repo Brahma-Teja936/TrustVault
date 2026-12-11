@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Ban, Search, Share2, Users } from "lucide-react";
+import { ArrowLeft, Ban, Users } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { sharingService } from "../services/sharingService";
 import { useToast } from "../context/ToastContext";
-import { shareSchema } from "../schemas/validationSchemas";
+import { MultiUserSharePanel } from "../components/sharing/MultiUserSharePanel";
 import { Avatar } from "../components/common/Avatar";
 import { Button } from "../components/common/Button";
 import { PermissionBadge, StatusBadge } from "../components/common/Badges";
@@ -21,26 +19,13 @@ export function ManageSharing() {
 
   const [doc, setDoc] = useState(null);
   const [shares, setShares] = useState([]);
-  const [suggestions, setSuggestions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [revoking, setRevoking] = useState(false);
-
-  const {
-    register,
-    handleSubmit,
-    watch,
-    setValue,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm({
-    resolver: zodResolver(shareSchema),
-    defaultValues: { email: "", permission: "VIEW" },
-  });
-
-  const emailInput = watch("email");
-  const selectedPerm = watch("permission");
+  const [selectedShareIds, setSelectedShareIds] = useState([]);
+  const [bulkRevokeOpen, setBulkRevokeOpen] = useState(false);
+  const [bulkRevoking, setBulkRevoking] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +37,7 @@ export function ManageSharing() {
       ]);
       setDoc(metadata);
       setShares(shareList);
+      setSelectedShareIds([]);
     } catch (err) {
       setError(extractErrorMessage(err, "Unable to load document sharing settings."));
     } finally {
@@ -62,35 +48,6 @@ export function ManageSharing() {
   useEffect(() => {
     load();
   }, [load]);
-
-  useEffect(() => {
-    const trimmed = (emailInput || "").trim();
-    if (trimmed.length < 3) {
-      setSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const users = await sharingService.searchUsers(trimmed);
-        setSuggestions(users);
-      } catch {
-        setSuggestions([]);
-      }
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [emailInput]);
-
-  const onGrantAccess = async (values) => {
-    try {
-      await sharingService.shareDocument(id, values);
-      toast.success(`Granted ${values.permission} access to ${values.email}`);
-      reset({ email: "", permission: values.permission });
-      setSuggestions([]);
-      await load();
-    } catch (err) {
-      toast.error(extractErrorMessage(err, "Failed to share document."));
-    }
-  };
 
   const handlePermissionUpdate = async (share, nextPermission) => {
     try {
@@ -117,6 +74,42 @@ export function ManageSharing() {
     }
   };
 
+  const activeShares = shares.filter((s) => s.status === "ACTIVE");
+  const allActiveSelected =
+    activeShares.length > 0 && activeShares.every((s) => selectedShareIds.includes(s.id));
+
+  const toggleSelectShare = (shareId) => {
+    setSelectedShareIds((prev) =>
+      prev.includes(shareId) ? prev.filter((sid) => sid !== shareId) : [...prev, shareId]
+    );
+  };
+
+  const toggleSelectAllActive = () => {
+    if (allActiveSelected) {
+      setSelectedShareIds([]);
+    } else {
+      setSelectedShareIds(activeShares.map((s) => s.id));
+    }
+  };
+
+  const confirmBulkRevoke = async () => {
+    if (selectedShareIds.length === 0 || bulkRevoking) return;
+    setBulkRevoking(true);
+    try {
+      const res = await sharingService.bulkRevoke(id, selectedShareIds);
+      toast.success(`Revoked access for ${res?.revoked_count || selectedShareIds.length} recipient(s).`);
+      if ((res?.failed_count || 0) > 0) {
+        toast.error(`${res.failed_count} share(s) could not be revoked.`);
+      }
+      setBulkRevokeOpen(false);
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to revoke selected shares."));
+    } finally {
+      setBulkRevoking(false);
+    }
+  };
+
   if (loading) return <LoadingSkeleton rows={4} />;
 
   return (
@@ -137,96 +130,33 @@ export function ManageSharing() {
         </div>
       )}
 
-      {/* Grant Access Panel */}
-      <form
-        onSubmit={handleSubmit(onGrantAccess)}
-        className="rounded-2xl border border-[#EBEBEB] bg-white p-6 shadow-2xs space-y-5"
-      >
-        <h2 className="text-sm font-semibold text-[#171717]">Grant Access to Colleague</h2>
-
-        <div>
-          <label htmlFor="share-email" className="block text-[13px] font-medium text-[#171717] mb-1.5">
-            Select registered recipient
-          </label>
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              id="share-email"
-              type="email"
-              placeholder="Search colleague by email (min 3 chars)..."
-              className="w-full rounded-lg border border-[#E2E2E2] bg-white pl-10 pr-3.5 py-2.5 text-sm text-[#171717] focus:border-[#171717] focus:outline-none"
-              {...register("email")}
-            />
-          </div>
-          {errors.email && <p className="mt-1 text-xs text-rose-600">{errors.email.message}</p>}
-
-          {suggestions.length > 0 && (
-            <ul className="mt-1.5 divide-y divide-[#F0F0F0] rounded-xl border border-[#EBEBEB] bg-[#FAFAFA] overflow-hidden">
-              {suggestions.map((u) => (
-                <li key={u.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setValue("email", u.email, { shouldValidate: true });
-                      setSuggestions([]);
-                    }}
-                    className="w-full px-3.5 py-2 text-left text-xs hover:bg-[#EFEFEF] flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="font-medium text-[#171717]">{u.name}</span>
-                    <span className="text-[#6B7280]">{u.email}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label
-            className={`cursor-pointer rounded-xl border p-3.5 transition-colors ${
-              selectedPerm === "VIEW"
-                ? "border-[#171717] bg-[#F0F6FB]"
-                : "border-[#E5E5E5] hover:border-[#CFCFCF]"
-            }`}
-          >
-            <input type="radio" value="VIEW" className="sr-only" {...register("permission")} />
-            <p className="text-sm font-semibold text-[#171717]">VIEW Permission</p>
-            <p className="text-xs text-[#6B7280] mt-0.5">
-              Recipient can view safely through the backend; downloads are blocked (403).
-            </p>
-          </label>
-
-          <label
-            className={`cursor-pointer rounded-xl border p-3.5 transition-colors ${
-              selectedPerm === "DOWNLOAD"
-                ? "border-[#171717] bg-[#FBF8E9]"
-                : "border-[#E5E5E5] hover:border-[#CFCFCF]"
-            }`}
-          >
-            <input type="radio" value="DOWNLOAD" className="sr-only" {...register("permission")} />
-            <p className="text-sm font-semibold text-[#171717]">DOWNLOAD Permission</p>
-            <p className="text-xs text-[#6B7280] mt-0.5">
-              Recipient can view and download copies through the backend.
-            </p>
-          </label>
-        </div>
-
-        <div className="flex justify-end">
-          <Button type="submit" disabled={isSubmitting}>
-            <Share2 className="w-4 h-4" />
-            {isSubmitting ? "Granting..." : "Grant Access"}
-          </Button>
-        </div>
-      </form>
+      {/* Grant Access to Multiple Colleagues */}
+      <div className="rounded-2xl border border-[#EBEBEB] bg-white p-6 shadow-2xs space-y-4">
+        <h2 className="text-sm font-semibold text-[#171717]">Share with One or More Colleagues</h2>
+        <MultiUserSharePanel document={doc} onShared={() => load()} />
+      </div>
 
       {/* Existing Shares List */}
       <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-[#171717]">Existing Shares ({shares.length})</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-[#171717]">Existing Shares ({shares.length})</h2>
+          {selectedShareIds.length > 0 && (
+            <Button
+              type="button"
+              variant="dangerSoft"
+              size="sm"
+              onClick={() => setBulkRevokeOpen(true)}
+            >
+              <Ban className="w-3.5 h-3.5" />
+              Revoke Selected ({selectedShareIds.length})
+            </Button>
+          )}
+        </div>
         {shares.length === 0 ? (
           <EmptyState
             icon={Users}
             title="No recipients yet"
-            description="This document is currently private. Use the form above to share it with a colleague."
+            description="This document is currently private. Use the panel above to share it with colleagues."
           />
         ) : (
           <div className="rounded-2xl border border-[#EBEBEB] bg-white overflow-hidden shadow-2xs">
@@ -234,7 +164,17 @@ export function ManageSharing() {
               <table className="min-w-full divide-y divide-[#EBEBEB] text-sm">
                 <thead className="bg-[#FAFAFA] text-left text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
                   <tr>
-                    <th className="px-5 py-3">Recipient</th>
+                    <th className="pl-5 pr-2 py-3 w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all active shares"
+                        checked={allActiveSelected}
+                        disabled={activeShares.length === 0}
+                        onChange={toggleSelectAllActive}
+                        className="h-4 w-4 accent-[#171717] rounded"
+                      />
+                    </th>
+                    <th className="px-4 py-3">Recipient</th>
                     <th className="px-5 py-3">Permission</th>
                     <th className="px-5 py-3">Access Status</th>
                     <th className="px-5 py-3">Date Shared</th>
@@ -242,52 +182,65 @@ export function ManageSharing() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F2F2F2]">
-                  {shares.map((share) => (
-                    <tr key={share.id} className="hover:bg-[#FAFAFA]">
-                      <td className="px-5 py-3.5">
-                        <div className="flex items-center gap-2.5">
-                          <Avatar name={share.recipient?.name || share.recipient?.email} size="sm" />
-                          <div>
-                            <p className="font-medium text-[#171717]">{share.recipient?.name}</p>
-                            <p className="text-xs text-[#6B7280]">{share.recipient?.email}</p>
+                  {shares.map((share) => {
+                    const isActive = share.status === "ACTIVE";
+                    return (
+                      <tr key={share.id} className="hover:bg-[#FAFAFA]">
+                        <td className="pl-5 pr-2 py-3.5">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${share.recipient?.email}`}
+                            disabled={!isActive}
+                            checked={selectedShareIds.includes(share.id)}
+                            onChange={() => toggleSelectShare(share.id)}
+                            className="h-4 w-4 accent-[#171717] rounded disabled:opacity-30"
+                          />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <div className="flex items-center gap-2.5">
+                            <Avatar name={share.recipient?.name || share.recipient?.email} size="sm" />
+                            <div>
+                              <p className="font-medium text-[#171717]">{share.recipient?.name}</p>
+                              <p className="text-xs text-[#6B7280]">{share.recipient?.email}</p>
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3.5">
-                        {share.status === "ACTIVE" ? (
-                          <select
-                            aria-label={`Permission for ${share.recipient?.email}`}
-                            value={share.permission}
-                            onChange={(e) => handlePermissionUpdate(share, e.target.value)}
-                            className="rounded-lg border border-[#E2E2E2] bg-white px-2.5 py-1.5 text-xs font-medium text-[#171717]"
-                          >
-                            <option value="VIEW">VIEW</option>
-                            <option value="DOWNLOAD">DOWNLOAD</option>
-                          </select>
-                        ) : (
-                          <PermissionBadge permission={share.permission} />
-                        )}
-                      </td>
-                      <td className="px-5 py-3.5">
-                        <StatusBadge status={share.status} />
-                      </td>
-                      <td className="px-5 py-3.5 text-xs text-[#6B7280] whitespace-nowrap">
-                        {formatDateTime(share.created_at)}
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        {share.status === "ACTIVE" ? (
-                          <Button variant="dangerSoft" size="sm" onClick={() => setRevokeTarget(share)}>
-                            <Ban className="w-3.5 h-3.5" />
-                            Revoke
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-[#9CA3AF]">
-                            Revoked {formatDateTime(share.revoked_at)}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          {isActive ? (
+                            <select
+                              aria-label={`Permission for ${share.recipient?.email}`}
+                              value={share.permission}
+                              onChange={(e) => handlePermissionUpdate(share, e.target.value)}
+                              className="rounded-lg border border-[#E2E2E2] bg-white px-2.5 py-1.5 text-xs font-medium text-[#171717]"
+                            >
+                              <option value="VIEW">VIEW</option>
+                              <option value="DOWNLOAD">DOWNLOAD</option>
+                            </select>
+                          ) : (
+                            <PermissionBadge permission={share.permission} />
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <StatusBadge status={share.status} />
+                        </td>
+                        <td className="px-5 py-3.5 text-xs text-[#6B7280] whitespace-nowrap">
+                          {formatDateTime(share.created_at)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          {isActive ? (
+                            <Button variant="dangerSoft" size="sm" onClick={() => setRevokeTarget(share)}>
+                              <Ban className="w-3.5 h-3.5" />
+                              Revoke
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-[#9CA3AF]">
+                              Revoked {formatDateTime(share.revoked_at)}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -295,7 +248,7 @@ export function ManageSharing() {
         )}
       </div>
 
-      {/* Exact Confirmation Modal per Section 5 Page 11 */}
+      {/* Single Revoke Confirmation */}
       <ConfirmDialog
         open={Boolean(revokeTarget)}
         title="Revoke Document Access?"
@@ -304,6 +257,17 @@ export function ManageSharing() {
         loading={revoking}
         onConfirm={confirmRevoke}
         onCancel={() => setRevokeTarget(null)}
+      />
+
+      {/* Bulk Revoke Confirmation */}
+      <ConfirmDialog
+        open={bulkRevokeOpen}
+        title="Revoke Selected Recipients?"
+        message={`All ${selectedShareIds.length} selected recipient(s) will immediately lose access to this document across all future requests.`}
+        confirmLabel={`Revoke Selected (${selectedShareIds.length})`}
+        loading={bulkRevoking}
+        onConfirm={confirmBulkRevoke}
+        onCancel={() => !bulkRevoking && setBulkRevokeOpen(false)}
       />
     </div>
   );

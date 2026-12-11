@@ -4,6 +4,7 @@ import threading
 import uuid
 from flask import current_app, has_request_context, request
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.services.checkpoint_service import (
     load_private_key,
@@ -25,11 +26,18 @@ AUDIT_ACTIONS = frozenset(
         "DOCUMENT_VIEWED",
         "DOCUMENT_DOWNLOADED",
         "DOCUMENT_DELETED",
+        "DOCUMENT_PERMANENTLY_DELETED",
+        "DOCUMENT_RESTORE",
+        "DOCUMENT_FAVOURITED",
+        "DOCUMENT_UNFAVOURITED",
         "DOCUMENT_SHARED",
+        "BULK_DOCUMENT_SHARED",
         "PERMISSION_CHANGED",
         "ACCESS_REVOKED",
+        "BULK_ACCESS_REVOKED",
         "ACCESS_DENIED",
         "PROFILE_UPDATED",
+        "ACCOUNT_DELETED",
         "AUDIT_LOG_VIEW",
         "AUDIT_INTEGRITY_CHECK",
         "ADMIN_ACTION",
@@ -189,75 +197,86 @@ def record_event(
     priv_key, _, key_id, checkpoint_interval = _get_signing_config()
 
     with _audit_write_lock:
-        existing = db.audit_logs.find_one({"event_id": resolved_event_id}, session=session)
-        if existing is not None:
-            return existing
+        max_attempts = 1 if session is not None else 5
+        for attempt in range(max_attempts):
+            existing = db.audit_logs.find_one({"event_id": resolved_event_id}, session=session)
+            if existing is not None:
+                return existing
 
-        latest = db.audit_logs.find_one(
-            {},
-            sort=[("sequence_number", -1)],
-            projection={"sequence_number": 1, "event_hash": 1, "entry_hash": 1},
-            session=session,
-        )
-        if latest is None:
-            next_seq = 1
-            previous_hash = GENESIS_HASH
-        else:
-            next_seq = int(latest["sequence_number"]) + 1
-            previous_hash = latest.get("event_hash") or latest.get("entry_hash")
-
-        db.audit_counters.find_one_and_update(
-            {"_id": "audit_seq"},
-            {"$set": {"seq": next_seq}},
-            upsert=True,
-            return_document=ReturnDocument.AFTER,
-            session=session,
-        )
-
-        event_doc = {
-            "sequence_number": next_seq,
-            "event_id": resolved_event_id,
-            "actor_id": actor_id_str,
-            "actor_role": actor_role,
-            "action": action,
-            "document_id": doc_id_str,
-            "target_user_id": target_id_str,
-            "timestamp": iso_utc(utc_now()),
-            "request_id": request_id,
-            "outcome": outcome,
-            "ip_address": ip_address,
-            "user_agent": user_agent,
-            "details": clean_details,
-            "previous_hash": previous_hash,
-        }
-        event_hash = compute_event_hash(event_doc)
-        event_doc["event_hash"] = event_hash
-        event_doc["entry_hash"] = event_hash
-
-        result = db.audit_logs.insert_one(event_doc, session=session)
-        event_doc["_id"] = result.inserted_id
-
-        if priv_key is not None and checkpoint_interval > 0 and next_seq % checkpoint_interval == 0:
-            signed_at = iso_utc(utc_now())
-            sig = sign_checkpoint(
-                priv_key,
-                sequence_number=next_seq,
-                chain_head_hash=event_hash,
-                signed_at=signed_at,
-                signing_key_id=key_id,
+            latest = db.audit_logs.find_one(
+                {},
+                sort=[("sequence_number", -1)],
+                projection={"sequence_number": 1, "event_hash": 1, "entry_hash": 1},
+                session=session,
             )
-            db.audit_checkpoints.insert_one(
-                {
-                    "sequence_number": next_seq,
-                    "chain_head_hash": event_hash,
-                    "signature": sig,
-                    "signed_at": signed_at,
-                    "signing_key_id": key_id,
-                },
+            if latest is None:
+                next_seq = 1
+                previous_hash = GENESIS_HASH
+            else:
+                next_seq = int(latest["sequence_number"]) + 1
+                previous_hash = latest.get("event_hash") or latest.get("entry_hash")
+
+            db.audit_counters.find_one_and_update(
+                {"_id": "audit_seq"},
+                {"$set": {"seq": next_seq}},
+                upsert=True,
+                return_document=ReturnDocument.AFTER,
                 session=session,
             )
 
-        return event_doc
+            event_doc = {
+                "sequence_number": next_seq,
+                "event_id": resolved_event_id,
+                "actor_id": actor_id_str,
+                "actor_role": actor_role,
+                "action": action,
+                "document_id": doc_id_str,
+                "target_user_id": target_id_str,
+                "timestamp": iso_utc(utc_now()),
+                "request_id": request_id,
+                "outcome": outcome,
+                "ip_address": ip_address,
+                "user_agent": user_agent,
+                "details": clean_details,
+                "previous_hash": previous_hash,
+            }
+            event_hash = compute_event_hash(event_doc)
+            event_doc["event_hash"] = event_hash
+            event_doc["entry_hash"] = event_hash
+
+            try:
+                result = db.audit_logs.insert_one(event_doc, session=session)
+            except DuplicateKeyError:
+                existing = db.audit_logs.find_one({"event_id": resolved_event_id}, session=session)
+                if existing is not None:
+                    return existing
+                if attempt < max_attempts - 1:
+                    continue
+                raise
+
+            event_doc["_id"] = result.inserted_id
+
+            if priv_key is not None and checkpoint_interval > 0 and next_seq % checkpoint_interval == 0:
+                signed_at = iso_utc(utc_now())
+                sig = sign_checkpoint(
+                    priv_key,
+                    sequence_number=next_seq,
+                    chain_head_hash=event_hash,
+                    signed_at=signed_at,
+                    signing_key_id=key_id,
+                )
+                db.audit_checkpoints.insert_one(
+                    {
+                        "sequence_number": next_seq,
+                        "chain_head_hash": event_hash,
+                        "signature": sig,
+                        "signed_at": signed_at,
+                        "signing_key_id": key_id,
+                    },
+                    session=session,
+                )
+
+            return event_doc
 
 
 def verify_audit_chain(db) -> dict:

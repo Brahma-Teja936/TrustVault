@@ -6,8 +6,11 @@ from app.models.document_model import serialize_document
 from app.services.document_service import (
     delete_document,
     get_document_metadata,
+    list_deleted_documents,
     list_owner_documents,
     list_shared_with_user,
+    permanently_delete_document,
+    restore_deleted_document,
     stream_document_response,
     upload_document,
 )
@@ -66,6 +69,16 @@ def shared_with_me():
     if db is None:
         return error_response("Database unavailable.", 503)
     docs = list_shared_with_user(db, g.current_user["_id"])
+    return ok_response(data={"documents": docs}, documents=docs)
+
+
+@documents_bp.get("/deleted")
+@login_required
+def list_deleted():
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    docs = list_deleted_documents(db, g.current_user)
     return ok_response(data={"documents": docs}, documents=docs)
 
 
@@ -132,6 +145,44 @@ def remove_document(document_id):
     bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
 
     ok, status_code, msg = delete_document(
+        db,
+        user=g.current_user,
+        document_id_raw=document_id,
+        bucket_name=bucket_name,
+        request_id=getattr(g, "request_id", None),
+    )
+    if not ok:
+        return error_response(msg, status_code)
+    return ok_response(message=msg)
+
+
+@documents_bp.post("/<document_id>/restore")
+@login_required
+def restore_document_route(document_id):
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    doc, status_code, msg = restore_deleted_document(
+        db,
+        user=g.current_user,
+        document_id_raw=document_id,
+        request_id=getattr(g, "request_id", None),
+    )
+    if doc is None:
+        return error_response(msg, status_code)
+    return ok_response(data={"document": doc}, message=msg, document=doc)
+
+
+@documents_bp.delete("/<document_id>/permanent")
+@login_required
+def permanently_delete_document_route(document_id):
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
+
+    ok, status_code, msg = permanently_delete_document(
         db,
         user=g.current_user,
         document_id_raw=document_id,

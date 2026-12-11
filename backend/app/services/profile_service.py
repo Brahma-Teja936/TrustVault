@@ -1,5 +1,8 @@
+from app.database.connection import get_client, run_in_transaction
 from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
+from app.services.auth_service import verify_password
+from app.services.gridfs_service import delete_file_from_gridfs
 from app.utils.validators import utc_now, validate_name
 
 PROTECTED_PROFILE_FIELDS = frozenset(
@@ -64,3 +67,94 @@ def update_profile(
         details={"updated_fields": sorted(k for k in updates if k != "updated_at")},
     )
     return serialize_user(updated_user), 200, None
+
+
+def delete_account(
+    db,
+    *,
+    user: dict,
+    password: str,
+    bucket_name: str = "fs",
+    request_id: str | None = None,
+) -> tuple[bool, int, str]:
+    """
+    Self-service account deletion:
+    - Confirm identity via current password
+    - Remove owned GridFS file objects and soft-delete owned document metadata
+    - Revoke all active shares owned by or granted to the user
+    - Deactivate account (`is_active=False`, `deleted_at=now`) while preserving audit history
+    """
+    if not isinstance(password, str) or not password:
+        return False, 400, "Password confirmation is required."
+
+    if not verify_password(password, user.get("password_hash", "")):
+        record_event(
+            db,
+            action="ACCESS_DENIED",
+            outcome="DENIED",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            target_user_id=user["_id"],
+            request_id=request_id,
+            details={"attempted_action": "ACCOUNT_DELETED", "reason": "invalid_password"},
+        )
+        return False, 403, "Invalid password confirmation."
+
+    owned_docs = list(db.documents.find({"owner_id": user["_id"], "deleted_at": None}))
+    for doc in owned_docs:
+        if doc.get("file_id") is not None:
+            delete_file_from_gridfs(db, doc["file_id"], bucket_name=bucket_name)
+
+    now = utc_now()
+    client = get_client()
+
+    def _commit_account_deletion(session):
+        db.documents.update_many(
+            {"owner_id": user["_id"], "deleted_at": None},
+            {"$set": {"deleted_at": now, "updated_at": now}},
+            session=session,
+        )
+        db.favourites.delete_many({"user_id": user["_id"]}, session=session)
+        db.shares.update_many(
+            {
+                "status": "ACTIVE",
+                "$or": [{"owner_id": user["_id"]}, {"recipient_id": user["_id"]}],
+            },
+            {
+                "$set": {
+                    "status": "REVOKED",
+                    "revoked_at": now,
+                    "revoked_by": user["_id"],
+                    "updated_at": now,
+                }
+            },
+            session=session,
+        )
+        db.users.update_one(
+            {"_id": user["_id"]},
+            {
+                "$set": {
+                    "is_active": False,
+                    "deleted_at": now,
+                    "updated_at": now,
+                    "phone": "",
+                    "country": "",
+                    "state": "",
+                }
+            },
+            session=session,
+        )
+        record_event(
+            db,
+            action="ACCOUNT_DELETED",
+            outcome="SUCCESS",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            target_user_id=user["_id"],
+            request_id=request_id,
+            details={"owned_documents_deleted": len(owned_docs)},
+            session=session,
+        )
+
+    run_in_transaction(client, _commit_account_deletion)
+    return True, 200, "Account deleted successfully."

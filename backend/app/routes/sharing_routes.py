@@ -3,6 +3,8 @@ from flask import Blueprint, g, request
 from app.database.connection import get_db
 from app.middleware.authentication import login_required
 from app.services.sharing_service import (
+    bulk_revoke_shares,
+    bulk_share_document,
     list_document_shares,
     list_shares_received,
     list_shares_sent,
@@ -148,3 +150,61 @@ def revoke_share_route(share_id):
     if err:
         return error_response(err, status_code)
     return ok_response(data={"share": share}, message="Access revoked immediately.", share=share)
+
+
+@sharing_bp.post("/shares/bulk")
+@sharing_bp.post("/documents/<document_id>/share/bulk")
+@login_required
+def bulk_share_route(document_id=None):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    target_doc_id = document_id or data.get("document_id")
+    result, status_code, bulk_err = bulk_share_document(
+        db,
+        actor=g.current_user,
+        document_id_raw=target_doc_id,
+        recipients=data.get("recipients"),
+        default_permission=data.get("default_permission"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if result is None or result.get("granted_count", 0) == 0:
+        return error_response(bulk_err or "Failed to share document.", status_code, **(result or {}))
+
+    msg = f"Granted access to {result['granted_count']} recipient(s)."
+    if result["failed_count"] > 0:
+        msg += f" {result['failed_count']} could not be shared."
+    return ok_response(data=result, message=msg, status_code=status_code, **result)
+
+
+@sharing_bp.post("/shares/bulk-revoke")
+@sharing_bp.post("/documents/<document_id>/shares/bulk-revoke")
+@login_required
+def bulk_revoke_route(document_id=None):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    result, status_code, bulk_err = bulk_revoke_shares(
+        db,
+        actor=g.current_user,
+        share_ids=data.get("share_ids"),
+        document_id_raw=document_id,
+        request_id=getattr(g, "request_id", None),
+    )
+    if result is None or result.get("revoked_count", 0) == 0:
+        return error_response(bulk_err or "Failed to revoke selected shares.", status_code, **(result or {}))
+
+    msg = f"Revoked access for {result['revoked_count']} recipient(s)."
+    if result["failed_count"] > 0:
+        msg += f" {result['failed_count']} could not be revoked."
+    return ok_response(data=result, message=msg, status_code=status_code, **result)

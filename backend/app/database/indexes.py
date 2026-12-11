@@ -49,6 +49,17 @@ def ensure_indexes(db):
         name="idx_notifications_recipient_created",
     )
 
+    # favourites: prevent duplicate favourites per (user_id, document_id)
+    db.favourites.create_index(
+        [("user_id", ASCENDING), ("document_id", ASCENDING)],
+        unique=True,
+        name="uq_favourites_user_doc",
+    )
+    db.favourites.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_favourites_user_created",
+    )
+
 
 def _supports_partial_filter(db) -> bool:
     return not db.__class__.__module__.startswith("mongomock")

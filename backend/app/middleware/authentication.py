@@ -18,7 +18,9 @@ def register_request_middleware(app):
 
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             origin = request.headers.get("Origin")
-            allowed_origin = current_app.config.get("FRONTEND_URL") or current_app.config.get("FRONTEND_ORIGIN")
+            allowed_origin = (
+                current_app.config.get("FRONTEND_URL") or current_app.config.get("FRONTEND_ORIGIN") or ""
+            ).rstrip("/")
             if origin and allowed_origin and origin != allowed_origin:
                 return error_response("Cross-origin request rejected.", 403)
 

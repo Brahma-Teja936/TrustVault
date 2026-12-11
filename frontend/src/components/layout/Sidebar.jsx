@@ -10,9 +10,11 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
-  SquarePen,
+  Star,
+  Trash2,
   Upload,
   User,
+  UserPen,
   Users,
   X,
 } from "lucide-react";
@@ -25,9 +27,11 @@ import { profileService } from "../../services/profileService";
 const PRIMARY_NAV = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/documents", label: "My Documents", icon: FileText },
+  { to: "/favourites", label: "Favourites", icon: Star },
   { to: "/shared-with-me", label: "Shared With Me", icon: Users },
   { to: "/shared-by-me", label: "Shared By Me", icon: Share2 },
   { to: "/upload", label: "Upload Document", icon: Upload },
+  { to: "/deleted-documents", label: "Deleted Documents", icon: Trash2 },
   { to: "/audit-logs", label: "Audit Logs", icon: History },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -78,13 +82,14 @@ export function Sidebar({ onCloseMobile }) {
             <button
               type="button"
               onClick={() => {
-                navigate("/upload");
+                navigate("/profile");
                 onCloseMobile?.();
               }}
-              title="Quick upload document"
+              title="Quick Edit Profile"
+              aria-label="Quick Edit Profile"
               className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717] cursor-pointer"
             >
-              <SquarePen className="w-4 h-4" />
+              <UserPen className="w-4 h-4" />
             </button>
             {onCloseMobile && (
               <button
@@ -143,12 +148,12 @@ export function Sidebar({ onCloseMobile }) {
               navigate("/profile");
               onCloseMobile?.();
             }}
-            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
           >
-            <Avatar name={prefs.displayName || user?.name} src={prefs.photoDataUrl} size="sm" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#171717] truncate">
-                {prefs.displayName || user?.name}
+            <Avatar name={user?.full_name || user?.name} src={prefs.photoDataUrl} size="sm" />
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-[#171717] break-words whitespace-normal leading-snug">
+                {user?.full_name || user?.name || user?.email}
               </p>
               <p className="text-[11px] text-[#737373] truncate">{user?.role || "USER"}</p>
             </div>

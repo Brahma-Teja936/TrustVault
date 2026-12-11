@@ -14,6 +14,7 @@ from .routes.admin_routes import admin_bp
 from .routes.audit_routes import audit_bp
 from .routes.auth_routes import auth_bp
 from .routes.document_routes import documents_bp
+from .routes.favourite_routes import favourites_bp
 from .routes.health_routes import health_bp
 from .routes.notification_routes import notifications_bp
 from .routes.profile_routes import profile_bp
@@ -52,7 +53,7 @@ def create_app(config_class=Config, mongo_client_override=None):
     csrf.init_app(app)
     limiter.init_app(app)
 
-    frontend_origin = app.config.get("FRONTEND_URL") or app.config.get("FRONTEND_ORIGIN", "http://localhost:5173")
+    frontend_origin = (app.config.get("FRONTEND_URL") or app.config.get("FRONTEND_ORIGIN", "http://localhost:5173")).rstrip("/")
     if frontend_origin == "*":
         raise RuntimeError("FRONTEND_URL cannot be '*' when credentials are enabled.")
 
@@ -72,6 +73,7 @@ def create_app(config_class=Config, mongo_client_override=None):
     app.register_blueprint(health_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(documents_bp)
+    app.register_blueprint(favourites_bp)
     app.register_blueprint(sharing_bp)
     app.register_blueprint(audit_bp)
     app.register_blueprint(notifications_bp)

@@ -11,6 +11,8 @@ import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { StatusBadge } from "../components/common/Badges";
+import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 const PAGE_SIZE = 8;
@@ -26,6 +28,7 @@ export function MyDocuments() {
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [shareTarget, setShareTarget] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -259,13 +262,23 @@ export function MyDocuments() {
                         >
                           <Download className="w-4 h-4" />
                         </button>
-                        <Link
-                          to={`/documents/${doc.id}/sharing`}
-                          className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717]"
-                          title="Share & permissions"
+                        <button
+                          type="button"
+                          onClick={() => setShareTarget(doc)}
+                          className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717] cursor-pointer"
+                          title="Share document"
                         >
                           <Share2 className="w-4 h-4" />
-                        </Link>
+                        </button>
+                        <FavouriteButton
+                          documentId={doc.id}
+                          isFavourite={Boolean(doc.is_favourite)}
+                          onToggle={(nextFav) =>
+                            setDocs((prev) =>
+                              prev.map((d) => (d.id === doc.id ? { ...d, is_favourite: nextFav } : d))
+                            )
+                          }
+                        />
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(doc)}
@@ -310,11 +323,18 @@ export function MyDocuments() {
                       View
                     </Button>
                   </Link>
-                  <Link to={`/documents/${doc.id}/sharing`} className="flex-1">
-                    <Button variant="soft" size="sm" className="w-full">
-                      Share
-                    </Button>
-                  </Link>
+                  <Button variant="soft" size="sm" className="flex-1" onClick={() => setShareTarget(doc)}>
+                    Share
+                  </Button>
+                  <FavouriteButton
+                    documentId={doc.id}
+                    isFavourite={Boolean(doc.is_favourite)}
+                    onToggle={(nextFav) =>
+                      setDocs((prev) =>
+                        prev.map((d) => (d.id === doc.id ? { ...d, is_favourite: nextFav } : d))
+                      )
+                    }
+                  />
                   <Button variant="dangerSoft" size="sm" onClick={() => setDeleteTarget(doc)}>
                     <Trash2 className="w-3.5 h-3.5" />
                   </Button>
@@ -341,6 +361,13 @@ export function MyDocuments() {
         loading={deleting}
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ShareDocumentModal
+        open={Boolean(shareTarget)}
+        document={shareTarget}
+        onClose={() => setShareTarget(null)}
+        onShared={() => load()}
       />
     </div>
   );

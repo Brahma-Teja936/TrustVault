@@ -18,19 +18,29 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `POST /api/documents/upload` — `multipart/form-data` with `file` (and optional `description`). Allowed: `.pdf`, `.doc`, `.docx`, `.txt`, `.png`, `.jpg`, `.jpeg`.
 - `GET /api/documents` — List documents owned by the authenticated user.
 - `GET /api/documents/shared-with-me` — List active documents shared with the user.
+- `GET /api/documents/deleted` — Owner-only list of deleted documents (deletion history).
 - `GET /api/documents/<document_id>` — Authorized metadata (`404` if unauthorized/missing).
 - `GET /api/documents/<document_id>/view` — Streams file inline (or safe plain-text preview for `.doc`/`.docx`).
 - `GET /api/documents/<document_id>/download` — Streams attachment (`OWNER` or `DOWNLOAD` only; `403` for `VIEW` recipients).
-- `DELETE /api/documents/<document_id>` — Owner-only deletion (deletes GridFS file + chunks, revokes active shares, preserves audit trail).
+- `DELETE /api/documents/<document_id>` — Owner-only deletion (deletes GridFS file + chunks, revokes active shares, preserves deletion record & audit trail).
+- `POST /api/documents/<document_id>/restore` — Owner-only restoration check (enforces `403`/`404` authz; returns `409` because GridFS binaries are permanently purged on deletion).
+- `DELETE /api/documents/<document_id>/permanent` — Owner-only permanent removal of deleted document metadata while preserving tamper-evident `audit_logs`.
 
 ## Sharing & Immediate Revocation
 - `POST /api/shares` — Body: `{ document_id, recipient_email, permission: "VIEW"|"DOWNLOAD" }`.
+- `POST /api/shares/bulk` (alias `POST /api/documents/<document_id>/share/bulk`) — Body: `{ document_id?, recipients: [{ email, permission }], default_permission? }`. Shares with multiple registered colleagues simultaneously (`201`, `207` on partial failure).
 - `POST /api/documents/<document_id>/share` — Alias accepting `{ email | recipient_email, permission }`.
 - `GET /api/shares/sent` — Shares created by the authenticated owner.
 - `GET /api/shares/received` — Active shares received by the authenticated user.
 - `GET /api/documents/<document_id>/shares?include_revoked=true|false` — Owner-only share list for a document.
 - `PATCH /api/shares/<share_id>/permission` (alias `PATCH /api/shares/<share_id>`) — Body: `{ permission }`. Owner-only.
 - `DELETE /api/shares/<share_id>` (alias `POST /api/shares/<share_id>/revoke`) — Immediately marks share `REVOKED`, logs `ACCESS_REVOKED`, and creates a recipient notification.
+- `POST /api/shares/bulk-revoke` (alias `POST /api/documents/<document_id>/shares/bulk-revoke`) — Body: `{ share_ids: [...] }`. Immediately revokes multiple shares together.
+
+## Favourites
+- `GET /api/favourites` — Returns the authenticated user's accessible favourites (live authorization re-checked; revoked/deleted entries hidden).
+- `POST /api/favourites` (alias `POST /api/documents/<document_id>/favourite`) — Marks an accessible document as favourite (`409` on duplicate).
+- `DELETE /api/favourites/<target_id>` (alias `DELETE /api/documents/<document_id>/favourite`) — Removes own favourite (`404` on IDOR/missing).
 
 ## Audit Logs
 - `GET /api/audit-logs` (alias `GET /api/audit`) — Scoped to user's own actions and owned documents (`ADMIN` sees all).

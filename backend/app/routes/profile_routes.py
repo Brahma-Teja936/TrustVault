@@ -1,10 +1,10 @@
-from flask import Blueprint, g, request
+from flask import Blueprint, current_app, g, request, session
 
 from app.database.connection import get_db
 from app.extensions import limiter
 from app.middleware.authentication import login_required
 from app.services.auth_service import search_active_users
-from app.services.profile_service import get_profile, update_profile
+from app.services.profile_service import delete_account, get_profile, update_profile
 from app.utils.responses import error_response, ok_response
 from app.utils.validators import require_json_dict
 
@@ -38,6 +38,33 @@ def patch_my_profile():
     if update_err:
         return error_response(update_err, status_code)
     return ok_response(data={"user": updated_user}, message="Profile updated.", user=updated_user)
+
+
+@profile_bp.delete("/account")
+@profile_bp.post("/account/delete")
+@login_required
+def delete_my_account():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
+    ok, status_code, msg = delete_account(
+        db,
+        user=g.current_user,
+        password=data.get("password"),
+        bucket_name=bucket_name,
+        request_id=getattr(g, "request_id", None),
+    )
+    if not ok:
+        return error_response(msg, status_code)
+
+    session.clear()
+    return ok_response(message=msg)
 
 
 @profile_bp.get("/search")

@@ -1,23 +1,30 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   Clock,
   FileText,
   Inbox,
   Lock,
+  LogOut,
   Share2,
   ShieldCheck,
+  Upload,
   Users,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 import { documentService } from "../services/documentService";
 import { sharingService } from "../services/sharingService";
 import { auditService } from "../services/auditService";
-import { BirdPencilIllustration } from "../components/dashboard/BirdPencilIllustration";
+import { SecurityHeroIllustration } from "../components/dashboard/SecurityHeroIllustration";
 import { StatCard } from "../components/dashboard/StatCard";
 import { DashboardPanel } from "../components/dashboard/DashboardPanel";
+import { DocumentUploadForm } from "../components/documents/DocumentUploadForm";
+import { FavouriteButton } from "../components/documents/FavouriteButton";
 import { Avatar } from "../components/common/Avatar";
+import { Button } from "../components/common/Button";
+import { Modal } from "../components/common/Modal";
 import {
   AuditActionBadge,
   OutcomeBadge,
@@ -28,44 +35,58 @@ import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { extractErrorMessage, formatShortDate } from "../utils/format";
 
 export function Dashboard() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [myDocs, setMyDocs] = useState([]);
   const [sharedWithMe, setSharedWithMe] = useState([]);
   const [sharedByMe, setSharedByMe] = useState([]);
   const [events, setEvents] = useState([]);
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    async function loadDashboard() {
-      setLoading(true);
-      setError("");
-      try {
-        const [mine, received, sent, auditEvents] = await Promise.all([
-          documentService.listMine(),
-          documentService.listSharedWithMe(),
-          sharingService.listSharedByMe(),
-          auditService.list({ limit: 8 }),
-        ]);
-        if (!active) return;
-        setMyDocs(mine);
-        setSharedWithMe(received);
-        setSharedByMe(sent);
-        setEvents(auditEvents);
-      } catch (err) {
-        if (active) setError(extractErrorMessage(err, "Unable to load dashboard data."));
-      } finally {
-        if (active) setLoading(false);
-      }
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    setError("");
+    try {
+      const [mine, received, sent, auditEvents] = await Promise.all([
+        documentService.listMine(),
+        documentService.listSharedWithMe(),
+        sharingService.listSharedByMe(),
+        auditService.list({ limit: 8 }),
+      ]);
+      setMyDocs(mine);
+      setSharedWithMe(received);
+      setSharedByMe(sent);
+      setEvents(auditEvents);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Unable to load dashboard data."));
+    } finally {
+      if (!silent) setLoading(false);
     }
-    loadDashboard();
-    return () => {
-      active = false;
-    };
   }, []);
 
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const handleSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await logout();
+      toast.info("Signed out of TrustVault.");
+      navigate("/login", { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   if (loading) return <LoadingSkeleton rows={5} />;
+
+  const displayName = user?.full_name || user?.name || user?.email || "User";
 
   const todayLabel = new Date()
     .toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
@@ -96,18 +117,45 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Header matching Reference Screenshot 45 */}
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-[0.09em] text-[#8C8C8C] mb-1.5">
-            {todayLabel}
-          </p>
-          <h1 className="font-editorial text-3xl sm:text-[34px] font-medium tracking-tight text-[#171717] leading-tight">
-            Welcome back, {user?.name?.split(" ")[0] || user?.name}
-          </h1>
+      {/* Hero / Title Section matching Hilos UI + Security Illustration */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-5 rounded-2xl border border-[#EBEBEB] bg-[#FAFAFA]/70 p-5 sm:p-6">
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.09em] text-[#8C8C8C] mb-1.5">
+              {todayLabel}
+            </p>
+            <h1 className="font-editorial text-2xl sm:text-[34px] font-medium tracking-tight text-[#171717] leading-tight break-words whitespace-normal">
+              Welcome back, {displayName}
+            </h1>
+            <p className="mt-1.5 text-sm text-[#525252] leading-relaxed">
+              Manage confidential documents, granular View and Download permissions, and tamper-evident audit trails.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <Button
+              type="button"
+              onClick={() => setUploadModalOpen(true)}
+              className="gap-2"
+            >
+              <Upload className="w-4 h-4 shrink-0" />
+              Quick Upload Document
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleSignOut}
+              disabled={signingOut}
+              className="gap-2 bg-white hover:bg-[#FFF2F0] hover:text-rose-700 hover:border-rose-200"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {signingOut ? "Signing Out..." : "Sign Out"}
+            </Button>
+          </div>
         </div>
-        <div className="hidden sm:block shrink-0 -mb-2">
-          <BirdPencilIllustration className="w-28 h-24" />
+
+        <div className="flex justify-center md:justify-end shrink-0">
+          <SecurityHeroIllustration className="w-36 h-26 sm:w-44 sm:h-32" />
         </div>
       </div>
 
@@ -122,7 +170,7 @@ export function Dashboard() {
         <StatCard
           label="Total Documents"
           count={myDocs.length}
-          subtitle="Stored privately in S3"
+          subtitle="Private encrypted storage"
           icon={FileText}
           bgHex="#F6B39F"
           to="/documents"
@@ -192,10 +240,21 @@ export function Dashboard() {
                   </div>
                 </div>
 
-                <span className="inline-flex items-center gap-1 rounded-md border border-[#EBEBEB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] text-[#6B7280] shrink-0">
-                  {doc.share_count === 0 && <Lock className="w-2.5 h-2.5" />}
-                  {formatShortDate(doc.created_at)}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <FavouriteButton
+                    documentId={doc.id}
+                    isFavourite={Boolean(doc.is_favourite)}
+                    onToggle={(nextFav) =>
+                      setMyDocs((prev) =>
+                        prev.map((d) => (d.id === doc.id ? { ...d, is_favourite: nextFav } : d))
+                      )
+                    }
+                  />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#EBEBEB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] text-[#6B7280]">
+                    {doc.share_count === 0 && <Lock className="w-2.5 h-2.5" />}
+                    {formatShortDate(doc.created_at)}
+                  </span>
+                </div>
               </Link>
             ))
           )}
@@ -323,6 +382,21 @@ export function Dashboard() {
           </DashboardPanel>
         </div>
       </div>
+
+      <Modal
+        open={uploadModalOpen}
+        title="Quick Upload Document"
+        onClose={() => setUploadModalOpen(false)}
+      >
+        <DocumentUploadForm
+          compact
+          onUploaded={async () => {
+            setUploadModalOpen(false);
+            await loadDashboard({ silent: true });
+          }}
+          onCancel={() => setUploadModalOpen(false)}
+        />
+      </Modal>
     </div>
   );
 }

@@ -16,9 +16,7 @@ def serialize_document(
         "id": str(doc["_id"]),
         "document_id": str(doc["_id"]),
         "owner_id": str(doc["owner_id"]),
-        "filename": doc.get("filename", ""),
         "original_filename": doc["original_filename"],
-        "file_id": str(doc["file_id"]) if doc.get("file_id") else None,
         "file_extension": doc.get("file_extension", ""),
         "content_type": content_type,
         "mime_type": content_type,  # Frontend alias
@@ -30,6 +28,11 @@ def serialize_document(
         "created_at": iso_utc(doc.get("created_at")),
         "updated_at": iso_utc(doc.get("updated_at")),
     }
+    if permission == "OWNER":
+        data["filename"] = doc.get("filename", "")
+        data["file_id"] = str(doc["file_id"]) if doc.get("file_id") else None
+    if doc.get("deleted_at") is not None:
+        data["deleted_at"] = iso_utc(doc.get("deleted_at"))
     if permission is not None:
         data["permission"] = permission
     if share_count is not None:

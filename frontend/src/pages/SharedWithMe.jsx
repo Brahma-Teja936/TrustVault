@@ -10,6 +10,7 @@ import { PermissionBadge, StatusBadge } from "../components/common/Badges";
 import { Button } from "../components/common/Button";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
+import { FavouriteButton } from "../components/documents/FavouriteButton";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 const PAGE_SIZE = 8;
@@ -161,6 +162,15 @@ export function SharedWithMe() {
                     </td>
                     <td className="px-5 py-3.5">
                       <div className="flex items-center justify-end gap-2">
+                        <FavouriteButton
+                          documentId={doc.id}
+                          isFavourite={Boolean(doc.is_favourite)}
+                          onToggle={(nextFav) =>
+                            setDocs((prev) =>
+                              prev.map((d) => (d.id === doc.id ? { ...d, is_favourite: nextFav } : d))
+                            )
+                          }
+                        />
                         <Link to={`/documents/${doc.id}`}>
                           <Button variant="outline" size="sm">
                             <Eye className="w-3.5 h-3.5" />
@@ -199,6 +209,15 @@ export function SharedWithMe() {
                       View Details & Content
                     </Button>
                   </Link>
+                  <FavouriteButton
+                    documentId={doc.id}
+                    isFavourite={Boolean(doc.is_favourite)}
+                    onToggle={(nextFav) =>
+                      setDocs((prev) =>
+                        prev.map((d) => (d.id === doc.id ? { ...d, is_favourite: nextFav } : d))
+                      )
+                    }
+                  />
                   {doc.permission === "DOWNLOAD" && (
                     <Button size="sm" onClick={() => handleDownload(doc)}>
                       <Download className="w-3.5 h-3.5" />

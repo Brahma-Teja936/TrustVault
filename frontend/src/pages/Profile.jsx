@@ -9,7 +9,7 @@ import { Avatar } from "../components/common/Avatar";
 import { Button } from "../components/common/Button";
 import { FormInput, FormSelect } from "../components/common/FormControls";
 import { StatusBadge } from "../components/common/Badges";
-import { formatDateTime } from "../utils/format";
+import { formatDateTime, extractErrorMessage } from "../utils/format";
 
 const STATES_BY_COUNTRY = {
   "United States": ["California", "New York", "Texas", "Washington", "Massachusetts"],
@@ -20,7 +20,7 @@ const STATES_BY_COUNTRY = {
 };
 
 export function Profile() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const toast = useToast();
   const fileInputRef = useRef(null);
   const [photoUrl, setPhotoUrl] = useState("");
@@ -75,14 +75,16 @@ export function Profile() {
     reader.readAsDataURL(file);
   };
 
-  const onSubmit = (values) => {
-    profileService.saveLocalPreferences(user?.id, {
-      displayName: values.displayName,
-      country: values.country,
-      state: values.state,
-      phone: values.phone,
-    });
-    toast.success("Profile preferences saved.");
+  const onSubmit = async (values) => {
+    try {
+      const updatedUser = await profileService.updateProfile(user?.id, values);
+      if (updatedUser) {
+        updateUser(updatedUser);
+      }
+      toast.success("Profile updated.");
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Unable to update profile."));
+    }
   };
 
   const stateOptions = STATES_BY_COUNTRY[selectedCountry] || ["Other"];

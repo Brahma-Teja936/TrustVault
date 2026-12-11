@@ -111,6 +111,33 @@ def can_manage_document(db, user_or_id, doc_or_id) -> tuple[bool, int, str]:
     return False, 404, "Document not found."
 
 
+def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, str]:
+    """Only the document owner may view history of, restore, or permanently delete a deleted document."""
+    user = _resolve_user(db, user_or_id)
+    if not _is_active_user(user):
+        return False, 401, "Authentication required."
+
+    document = doc_or_id
+    if not isinstance(document, dict):
+        oid = parse_object_id(str(doc_or_id)) if doc_or_id is not None else None
+        document = db.documents.find_one({"_id": oid, "deleted_at": {"$ne": None}}) if (oid is not None and db is not None) else None
+
+    if not document or document.get("deleted_at") is None:
+        return False, 404, "Deleted document not found."
+
+    if str(document.get("owner_id")) == str(user.get("_id")):
+        return True, 200, "owner"
+
+    prior_share = (
+        db.shares.find_one({"document_id": document["_id"], "recipient_id": user["_id"]})
+        if db is not None
+        else None
+    )
+    if prior_share:
+        return False, 403, "Only the document owner can manage deleted documents."
+    return False, 404, "Deleted document not found."
+
+
 def can_revoke_share(user: dict | None, document: dict | None, share: dict | None) -> tuple[bool, int, str]:
     """Owner of the document (or policy-authorized ADMIN) may revoke a share."""
     if not _is_active_user(user):

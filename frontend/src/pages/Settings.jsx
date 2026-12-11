@@ -11,12 +11,13 @@ import { Avatar } from "../components/common/Avatar";
 import { Button } from "../components/common/Button";
 import { FormInput, FormSelect } from "../components/common/FormControls";
 import { StatusBadge } from "../components/common/Badges";
+import { Modal } from "../components/common/Modal";
 import { Tabs } from "../components/common/Tabs";
-import { formatDateTime } from "../utils/format";
+import { extractErrorMessage, formatDateTime } from "../utils/format";
 
 const STATES_BY_COUNTRY = {
   "United States": ["California", "New York", "Texas", "Washington", "Massachusetts"],
-  India: ["Telangana", "Karnataka", "Maharashtra", "Delhi", "Tamil Nadu"],
+  India: ["Telangana", "Karnataka", "Maharashtra", "Delhi", "Tamil Nadu", "Andhra Pradesh"],
   "United Kingdom": ["London", "Manchester", "Edinburgh", "Bristol"],
   Canada: ["Ontario", "British Columbia", "Quebec", "Alberta"],
   Germany: ["Berlin", "Bavaria", "Hesse", "Hamburg"],
@@ -31,13 +32,16 @@ const SETTINGS_TABS = [
 ];
 
 export function Settings() {
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
 
   const [activeTab, setActiveTab] = useState("basic");
   const [photoUrl, setPhotoUrl] = useState("");
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState({
     emailAlerts: true,
     sharingUpdates: true,
@@ -101,14 +105,16 @@ export function Settings() {
     reader.readAsDataURL(file);
   };
 
-  const onSaveBasic = (values) => {
-    profileService.saveLocalPreferences(user?.id, {
-      displayName: values.displayName,
-      country: values.country,
-      state: values.state,
-      phone: values.phone,
-    });
-    toast.success("Profile information saved.");
+  const onSaveBasic = async (values) => {
+    try {
+      const updatedUser = await profileService.updateProfile(user?.id, values);
+      if (updatedUser) {
+        updateUser(updatedUser);
+      }
+      toast.success("Profile information saved.");
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Unable to save profile information."));
+    }
   };
 
   const saveNotifPrefs = (next) => {
@@ -246,12 +252,80 @@ export function Settings() {
             </div>
           </dl>
 
-          <div className="border-t border-[#EBEBEB] pt-5 space-y-2">
-            <h3 className="text-sm font-semibold text-[#171717]">Account Deletion & Deactivation</h3>
-            <p className="text-xs text-[#6B7280] leading-relaxed">
-              To preserve tamper-evident audit trails and document ownership attribution, account deactivation is managed exclusively by your TrustVault administrator.
-            </p>
+          <div className="border-t border-[#EBEBEB] pt-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-[#171717]">Delete Account</h3>
+                <p className="text-xs text-[#6B7280] leading-relaxed">
+                  Permanently deactivates your account, removes all owned documents from GridFS, revokes active shares, and preserves tamper-evident audit trails.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="dangerSoft"
+                onClick={() => {
+                  setDeletePassword("");
+                  setDeleteModalOpen(true);
+                }}
+              >
+                Delete Account
+              </Button>
+            </div>
           </div>
+
+          <Modal
+            open={deleteModalOpen}
+            title="Confirm Account Deletion"
+            onClose={() => !deletingAccount && setDeleteModalOpen(false)}
+          >
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!deletePassword) {
+                  toast.error("Please enter your current password to confirm.");
+                  return;
+                }
+                setDeletingAccount(true);
+                try {
+                  await profileService.deleteAccount(deletePassword);
+                  updateUser(null);
+                  toast.success("Account deleted and session invalidated.");
+                  navigate("/login", { replace: true });
+                } catch (err) {
+                  toast.error(extractErrorMessage(err, "Failed to delete account."));
+                } finally {
+                  setDeletingAccount(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <p className="text-xs text-[#525252] leading-relaxed">
+                This action is permanent. All owned files will be removed from private storage, active shares will be revoked immediately, and you will no longer be able to sign in.
+              </p>
+              <FormInput
+                id="delete-account-password"
+                label="Confirm current password"
+                type="password"
+                autoComplete="current-password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                placeholder="Enter your password"
+              />
+              <div className="flex justify-end gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDeleteModalOpen(false)}
+                  disabled={deletingAccount}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="dangerSoft" disabled={deletingAccount || !deletePassword}>
+                  {deletingAccount ? "Deleting..." : "Delete Account"}
+                </Button>
+              </div>
+            </form>
+          </Modal>
         </div>
       )}
 

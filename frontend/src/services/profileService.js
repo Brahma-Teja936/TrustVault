@@ -1,20 +1,20 @@
-import { authService } from "./authService";
+import { apiClient, setCsrfToken } from "./apiClient";
 
 const PREFS_KEY_PREFIX = "tv_ui_profile_prefs_";
 
 export const profileService = {
   async getProfile() {
-    const data = await authService.me();
-    const user = data?.user;
+    const resp = await apiClient.get("/api/users/profile");
+    const user = resp.data?.user || resp.data?.data?.user || null;
     const saved = this.getLocalPreferences(user?.id);
     return {
       user,
       preferences: {
-        displayName: saved.displayName || user?.name || "",
+        displayName: user?.full_name || user?.name || "",
         email: user?.email || "",
-        country: saved.country || "United States",
-        state: saved.state || "California",
-        phone: saved.phone || "",
+        country: user?.country || saved.country || "United States",
+        state: user?.state || saved.state || "California",
+        phone: user?.phone ?? saved.phone ?? "",
         photoDataUrl: saved.photoDataUrl || "",
         notifications: saved.notifications || {
           emailAlerts: true,
@@ -28,6 +28,30 @@ export const profileService = {
         },
       },
     };
+  },
+
+  async updateProfile(userId, values) {
+    const resp = await apiClient.patch("/api/users/profile", {
+      full_name: values.displayName,
+      country: values.country || "",
+      state: values.state || "",
+      phone: values.phone || "",
+    });
+    const updatedUser = resp.data?.user || resp.data?.data?.user || null;
+    if (userId) {
+      this.saveLocalPreferences(userId, {
+        country: values.country,
+        state: values.state,
+        phone: values.phone,
+      });
+    }
+    return updatedUser;
+  },
+
+  async deleteAccount(password) {
+    const resp = await apiClient.post("/api/users/account/delete", { password });
+    setCsrfToken(null);
+    return resp.data;
   },
 
   getLocalPreferences(userId) {

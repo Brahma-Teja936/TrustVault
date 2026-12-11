@@ -7,10 +7,12 @@ import zipfile
 from datetime import timedelta
 from flask import Response
 
+from app.database.connection import get_client, run_in_transaction
 from app.models.document_model import serialize_document
 from app.services.audit_service import record_event
 from app.services.authorization_service import (
     can_download_document,
+    can_manage_deleted_document,
     can_manage_document,
     can_view_document,
 )
@@ -19,6 +21,7 @@ from app.services.gridfs_service import (
     open_gridfs_stream,
     store_file_in_gridfs,
 )
+from app.services.favourite_service import get_user_favourite_doc_ids
 from app.utils.file_validation import INLINE_VIEWABLE_EXTENSIONS, validate_uploaded_file
 from app.utils.validators import iso_utc, parse_object_id, utc_now
 
@@ -196,10 +199,13 @@ def list_owner_documents(db, owner_id) -> list[dict]:
             {"owner_id": owner_id, "upload_status": "AVAILABLE", "deleted_at": None}
         ).sort("created_at", -1)
     )
+    fav_ids = get_user_favourite_doc_ids(db, owner_id)
     result = []
     for doc in docs:
         active_shares = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
-        result.append(serialize_document(doc, permission="OWNER", share_count=active_shares))
+        serialized = serialize_document(doc, permission="OWNER", share_count=active_shares)
+        serialized["is_favourite"] = str(doc["_id"]) in fav_ids
+        result.append(serialized)
     return result
 
 
@@ -222,6 +228,7 @@ def list_shared_with_user(db, user_id) -> list[dict]:
         u["_id"]: u
         for u in db.users.find({"_id": {"$in": owner_ids}}, {"full_name": 1, "name": 1, "email": 1})
     }
+    fav_ids = get_user_favourite_doc_ids(db, user_id)
 
     items = []
     for share in shares:
@@ -233,6 +240,7 @@ def list_shared_with_user(db, user_id) -> list[dict]:
         serialized = serialize_document(doc, permission=share["permission"])
         serialized["share_id"] = str(share["_id"])
         serialized["shared_at"] = iso_utc(share.get("created_at"))
+        serialized["is_favourite"] = str(doc["_id"]) in fav_ids
         serialized["owner"] = {
             "id": str(doc["owner_id"]),
             "full_name": owner_name,
@@ -257,7 +265,11 @@ def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | 
     share_count = None
     if permission == "OWNER":
         share_count = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
-    return serialize_document(doc, permission=permission, share_count=share_count), 200, None
+    serialized = serialize_document(doc, permission=permission, share_count=share_count)
+    serialized["is_favourite"] = bool(
+        db.favourites.find_one({"user_id": user["_id"], "document_id": doc["_id"]}, {"_id": 1})
+    )
+    return serialized, 200, None
 
 
 def stream_document_response(
@@ -398,23 +410,181 @@ def delete_document(
         gridfs_deleted = delete_file_from_gridfs(db, doc["file_id"], bucket_name=bucket_name)
 
     now = utc_now()
-    db.documents.update_one(
-        {"_id": doc["_id"]},
-        {"$set": {"deleted_at": now, "updated_at": now}},
+    client = get_client()
+
+    def _commit_delete(session):
+        db.documents.update_one(
+            {"_id": doc["_id"]},
+            {"$set": {"deleted_at": now, "updated_at": now}},
+            session=session,
+        )
+        db.shares.update_many(
+            {"document_id": doc["_id"], "status": "ACTIVE"},
+            {"$set": {"status": "REVOKED", "revoked_at": now, "revoked_by": user["_id"], "updated_at": now}},
+            session=session,
+        )
+        db.favourites.delete_many({"document_id": doc["_id"]}, session=session)
+        record_event(
+            db,
+            action="DOCUMENT_DELETED",
+            outcome="SUCCESS",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            document_id=doc["_id"],
+            request_id=request_id,
+            details={"gridfs_deleted": gridfs_deleted, "access_basis": reason},
+            session=session,
+        )
+
+    run_in_transaction(client, _commit_delete)
+    return True, 200, "Document deleted."
+
+
+def list_deleted_documents(db, owner: dict) -> list[dict]:
+    """Return owner-scoped deletion history for documents whose binary was deleted."""
+    docs = list(
+        db.documents.find(
+            {"owner_id": owner["_id"], "deleted_at": {"$ne": None}, "upload_status": "AVAILABLE"}
+        ).sort("deleted_at", -1)
     )
-    db.shares.update_many(
-        {"document_id": doc["_id"], "status": "ACTIVE"},
-        {"$set": {"status": "REVOKED", "revoked_at": now, "revoked_by": user["_id"], "updated_at": now}},
-    )
+    owner_name = owner.get("full_name") or owner.get("name") or owner.get("email", "")
+    owner_info = {
+        "id": str(owner["_id"]),
+        "full_name": owner_name,
+        "name": owner_name,
+        "email": owner.get("email", ""),
+    }
+    items = []
+    for doc in docs:
+        serialized = serialize_document(doc, permission="OWNER")
+        serialized["owner"] = owner_info
+        serialized["recoverable"] = False
+        serialized["storage_status"] = "BINARY_PURGED"
+        items.append(serialized)
+    return items
+
+
+def restore_deleted_document(
+    db,
+    *,
+    user: dict,
+    document_id_raw: str,
+    request_id: str | None = None,
+) -> tuple[dict | None, int, str]:
+    """
+    Enforce owner-only authorization and log attempted restoration.
+    Because TrustVault permanently purges encrypted GridFS binaries upon deletion,
+    restoration is denied honestly (409 Conflict) for owners and rejected (403/404) for others.
+    """
+    doc_oid = parse_object_id(document_id_raw)
+    if doc_oid is None:
+        return None, 404, "Deleted document not found."
+
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}})
+    allowed, status_code, reason = can_manage_deleted_document(db, user, doc)
+    if not allowed:
+        if doc is not None:
+            record_event(
+                db,
+                action="ACCESS_DENIED",
+                outcome="DENIED",
+                actor_id=user["_id"],
+                actor_role=user.get("role", "USER"),
+                document_id=doc["_id"],
+                request_id=request_id,
+                details={"attempted_action": "DOCUMENT_RESTORE", "reason": reason},
+            )
+        return None, status_code, reason
 
     record_event(
         db,
-        action="DOCUMENT_DELETED",
-        outcome="SUCCESS",
+        action="DOCUMENT_RESTORE",
+        outcome="FAILURE",
         actor_id=user["_id"],
         actor_role=user.get("role", "USER"),
         document_id=doc["_id"],
         request_id=request_id,
-        details={"gridfs_deleted": gridfs_deleted, "access_basis": reason},
+        details={
+            "filename": doc.get("original_filename", ""),
+            "reason": "binary_permanently_purged",
+        },
     )
-    return True, 200, "Document deleted."
+    return (
+        None,
+        409,
+        "This document cannot be restored because its encrypted file binary was permanently removed upon deletion.",
+    )
+
+
+def permanently_delete_document(
+    db,
+    *,
+    user: dict,
+    document_id_raw: str,
+    bucket_name: str = "fs",
+    request_id: str | None = None,
+) -> tuple[bool, int, str]:
+    """
+    Permanently remove a deleted document's metadata record (and any residual GridFS object)
+    while preserving immutable audit history. Owner-only.
+    """
+    doc_oid = parse_object_id(document_id_raw)
+    if doc_oid is None:
+        return False, 404, "Deleted document not found."
+
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}})
+    allowed, status_code, reason = can_manage_deleted_document(db, user, doc)
+    if not allowed:
+        if doc is not None:
+            record_event(
+                db,
+                action="ACCESS_DENIED",
+                outcome="DENIED",
+                actor_id=user["_id"],
+                actor_role=user.get("role", "USER"),
+                document_id=doc["_id"],
+                request_id=request_id,
+                details={"attempted_action": "DOCUMENT_PERMANENTLY_DELETED", "reason": reason},
+            )
+        return False, status_code, reason
+
+    if doc.get("file_id") is not None:
+        delete_file_from_gridfs(db, doc["file_id"], bucket_name=bucket_name)
+
+    now = utc_now()
+    client = get_client()
+
+    def _commit_permanent_delete(session):
+        res = db.documents.delete_one(
+            {"_id": doc["_id"], "owner_id": user["_id"], "deleted_at": {"$ne": None}},
+            session=session,
+        )
+        if res.deleted_count == 0:
+            return False
+        db.shares.update_many(
+            {"document_id": doc["_id"], "status": "ACTIVE"},
+            {"$set": {"status": "REVOKED", "revoked_at": now, "revoked_by": user["_id"], "updated_at": now}},
+            session=session,
+        )
+        db.favourites.delete_many({"document_id": doc["_id"]}, session=session)
+        record_event(
+            db,
+            action="DOCUMENT_PERMANENTLY_DELETED",
+            outcome="SUCCESS",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            document_id=doc["_id"],
+            request_id=request_id,
+            details={
+                "filename": doc.get("original_filename", ""),
+                "checksum_sha256": doc.get("checksum_sha256", ""),
+                "deleted_at": iso_utc(doc.get("deleted_at")),
+            },
+            session=session,
+        )
+        return True
+
+    removed = run_in_transaction(client, _commit_permanent_delete)
+    if not removed:
+        return False, 404, "Deleted document not found."
+    return True, 200, "Document permanently deleted."

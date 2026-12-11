@@ -56,4 +56,19 @@ export const sharingService = {
     const resp = await apiClient.post(`/api/shares/${shareId}/revoke`);
     return resp.data;
   },
+
+  async bulkShare(docId, recipients, defaultPermission = "VIEW") {
+    const resp = await apiClient.post(`/api/documents/${docId}/share/bulk`, {
+      recipients,
+      default_permission: defaultPermission,
+    });
+    return resp.data;
+  },
+
+  async bulkRevoke(docId, shareIds) {
+    const resp = await apiClient.post(`/api/documents/${docId}/shares/bulk-revoke`, {
+      share_ids: shareIds,
+    });
+    return resp.data;
+  },
 };

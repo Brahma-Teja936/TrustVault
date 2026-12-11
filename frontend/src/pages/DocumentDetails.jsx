@@ -8,6 +8,8 @@ import { Button } from "../components/common/Button";
 import { PermissionBadge, StatusBadge } from "../components/common/Badges";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
+import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 export function DocumentDetails() {
@@ -25,6 +27,7 @@ export function DocumentDetails() {
   const [loadingView, setLoadingView] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -64,7 +67,7 @@ export function DocumentDetails() {
     try {
       const blob = await documentService.viewBlob(id);
       const ext = (doc?.file_extension || "").toLowerCase();
-      if ([".txt", ".csv", ".docx", ".xlsx"].includes(ext)) {
+      if ([".txt", ".csv", ".doc", ".docx", ".xlsx"].includes(ext)) {
         setTextContent(await blob.text());
         setBlobUrl(null);
       } else {
@@ -153,6 +156,12 @@ export function DocumentDetails() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <FavouriteButton
+            documentId={doc.id}
+            isFavourite={Boolean(doc.is_favourite)}
+            showLabel
+            onToggle={(nextFav) => setDoc((prev) => (prev ? { ...prev, is_favourite: nextFav } : prev))}
+          />
           <Button onClick={handleViewDocument} disabled={loadingView}>
             <Eye className="w-4 h-4" />
             {loadingView ? "Opening..." : viewerOpen ? "Refresh Preview" : "View Document"}
@@ -170,12 +179,10 @@ export function DocumentDetails() {
           )}
           {isOwner && (
             <>
-              <Link to={`/documents/${id}/sharing`}>
-                <Button variant="soft">
-                  <Share2 className="w-4 h-4" />
-                  Share
-                </Button>
-              </Link>
+              <Button variant="soft" onClick={() => setShareModalOpen(true)}>
+                <Share2 className="w-4 h-4" />
+                Share
+              </Button>
               <Button variant="dangerSoft" onClick={() => setConfirmDeleteOpen(true)}>
                 <Trash2 className="w-4 h-4" />
                 Delete
@@ -258,6 +265,20 @@ export function DocumentDetails() {
         loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ShareDocumentModal
+        open={shareModalOpen}
+        document={doc}
+        onClose={() => setShareModalOpen(false)}
+        onShared={async () => {
+          try {
+            const shareList = await sharingService.listDocumentShares(id, false);
+            setShares(shareList);
+          } catch {
+            // ignore refresh failure
+          }
+        }}
       />
     </div>
   );

@@ -9,9 +9,11 @@ import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { Dashboard } from "./pages/Dashboard";
 import { MyDocuments } from "./pages/MyDocuments";
+import { Favourites } from "./pages/Favourites";
 import { SharedWithMe } from "./pages/SharedWithMe";
 import { SharedByMe } from "./pages/SharedByMe";
 import { UploadDocument } from "./pages/UploadDocument";
+import { DeletedDocuments } from "./pages/DeletedDocuments";
 import { DocumentDetails } from "./pages/DocumentDetails";
 import { ManageSharing } from "./pages/ManageSharing";
 import { AuditLogs } from "./pages/AuditLogs";
@@ -40,9 +42,11 @@ export default function App() {
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<Dashboard />} />
                 <Route path="/documents" element={<MyDocuments />} />
+                <Route path="/favourites" element={<Favourites />} />
                 <Route path="/shared-with-me" element={<SharedWithMe />} />
                 <Route path="/shared-by-me" element={<SharedByMe />} />
                 <Route path="/upload" element={<UploadDocument />} />
+                <Route path="/deleted-documents" element={<DeletedDocuments />} />
                 <Route path="/documents/:id" element={<DocumentDetails />} />
                 <Route path="/documents/:id/sharing" element={<ManageSharing />} />
                 <Route path="/audit-logs" element={<AuditLogs />} />

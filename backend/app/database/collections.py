@@ -1,6 +1,7 @@
 USERS_COLLECTION = "users"
 DOCUMENTS_COLLECTION = "documents"
 SHARES_COLLECTION = "shares"
+FAVOURITES_COLLECTION = "favourites"
 AUDIT_LOGS_COLLECTION = "audit_logs"
 AUDIT_CHECKPOINTS_COLLECTION = "audit_checkpoints"
 AUDIT_COUNTERS_COLLECTION = "audit_counters"

@@ -15,6 +15,8 @@ def ok_response(data=None, message: str | None = None, status_code: int = 200, *
     return jsonify(payload), status_code
 
 
-def error_response(message: str, status_code: int = 400):
+def error_response(message: str, status_code: int = 400, **extra):
     """Build a consistent JSON error response without leaking internal stack details."""
-    return jsonify({"success": False, "error": message, "message": message}), status_code
+    payload = {"success": False, "error": message, "message": message}
+    payload.update(extra)
+    return jsonify(payload), status_code

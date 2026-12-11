@@ -34,6 +34,10 @@ export function AuthProvider({ children }) {
     return authService.register({ name, email, password });
   };
 
+  const updateUser = useCallback((nextUser) => {
+    setUser((prev) => (nextUser ? { ...(prev || {}), ...nextUser } : null));
+  }, []);
+
   const logout = async () => {
     try {
       await authService.logout();
@@ -43,7 +47,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, refreshUser, updateUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -11,6 +11,11 @@ export const documentService = {
     return resp.data?.documents || [];
   },
 
+  async listDeleted() {
+    const resp = await apiClient.get("/api/documents/deleted");
+    return resp.data?.documents || [];
+  },
+
   async getMetadata(id) {
     const resp = await apiClient.get(`/api/documents/${id}`);
     return resp.data?.document;
@@ -42,6 +47,11 @@ export const documentService = {
 
   async remove(id) {
     const resp = await apiClient.delete(`/api/documents/${id}`);
+    return resp.data;
+  },
+
+  async permanentlyDelete(id) {
+    const resp = await apiClient.delete(`/api/documents/${id}/permanent`);
     return resp.data;
   },
 };
