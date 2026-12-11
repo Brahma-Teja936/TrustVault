@@ -259,8 +259,8 @@ export function DocumentDetails() {
 
       <ConfirmDialog
         open={confirmDeleteOpen}
-        title="Delete Document?"
-        message={`Deleting "${doc.original_filename}" revokes all active shares immediately and removes the stored object.`}
+        title="Move to Deleted Documents?"
+        message={`Deleting "${doc.original_filename}" moves it to Deleted Documents, revokes all active shares immediately, and blocks recipient access.`}
         confirmLabel="Delete Document"
         loading={deleting}
         onConfirm={handleDelete}

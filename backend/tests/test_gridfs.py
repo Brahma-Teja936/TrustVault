@@ -135,8 +135,16 @@ def test_gridfs_delete_removes_file_and_chunks_and_docx_preview(app):
     db = app.extensions["mongo_db"]
     assert db["fs.files"].count_documents({}) == 1
 
+    # Soft delete moves to Deleted Documents while retaining GridFS binary and blocking access
     del_resp = alice_client.delete(f"/api/documents/{doc_id}", headers={"X-CSRFToken": csrf_token})
     assert del_resp.status_code == 200
+    assert db["fs.files"].count_documents({}) == 1
+    assert db["fs.chunks"].count_documents({}) == 1
+    assert alice_client.get(f"/api/documents/{doc_id}/view").status_code == 404
+
+    # Permanent delete removes GridFS file and chunks
+    perm_resp = alice_client.delete(f"/api/documents/{doc_id}/permanent", headers={"X-CSRFToken": csrf_token})
+    assert perm_resp.status_code == 200
     assert db["fs.files"].count_documents({}) == 0
     assert db["fs.chunks"].count_documents({}) == 0
     assert alice_client.get(f"/api/documents/{doc_id}/view").status_code == 404

@@ -355,8 +355,8 @@ export function MyDocuments() {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete Document?"
-        message={`Deleting "${deleteTarget?.original_filename}" immediately revokes all active shares and removes the private file from storage.`}
+        title="Move to Deleted Documents?"
+        message={`Deleting "${deleteTarget?.original_filename}" moves it to Deleted Documents, immediately revokes all active shares, and blocks all recipient access. You can later restore it as Private or permanently delete it.`}
         confirmLabel="Delete Document"
         loading={deleting}
         onConfirm={confirmDelete}

@@ -78,7 +78,8 @@ def list_deleted():
     db = get_db()
     if db is None:
         return error_response("Database unavailable.", 503)
-    docs = list_deleted_documents(db, g.current_user)
+    bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
+    docs = list_deleted_documents(db, g.current_user, bucket_name=bucket_name)
     return ok_response(data={"documents": docs}, documents=docs)
 
 
@@ -162,11 +163,13 @@ def restore_document_route(document_id):
     db = get_db()
     if db is None:
         return error_response("Database unavailable.", 503)
+    bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
 
     doc, status_code, msg = restore_deleted_document(
         db,
         user=g.current_user,
         document_id_raw=document_id,
+        bucket_name=bucket_name,
         request_id=getattr(g, "request_id", None),
     )
     if doc is None:

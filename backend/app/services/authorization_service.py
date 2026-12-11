@@ -112,7 +112,7 @@ def can_manage_document(db, user_or_id, doc_or_id) -> tuple[bool, int, str]:
 
 
 def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, str]:
-    """Only the document owner may view history of, restore, or permanently delete a deleted document."""
+    """Only the document owner or an authorized ADMIN may view/restore/permanently delete deleted documents."""
     user = _resolve_user(db, user_or_id)
     if not _is_active_user(user):
         return False, 401, "Authentication required."
@@ -127,6 +127,8 @@ def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, s
 
     if str(document.get("owner_id")) == str(user.get("_id")):
         return True, 200, "owner"
+    if user.get("role") == "ADMIN":
+        return True, 200, "admin"
 
     prior_share = (
         db.shares.find_one({"document_id": document["_id"], "recipient_id": user["_id"]})
@@ -134,7 +136,7 @@ def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, s
         else None
     )
     if prior_share:
-        return False, 403, "Only the document owner can manage deleted documents."
+        return False, 403, "Only the document owner or administrator can manage deleted documents."
     return False, 404, "Deleted document not found."
 
 

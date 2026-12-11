@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { FileText, History, Info, ShieldOff, Trash2 } from "lucide-react";
+import { FileText, History, Info, Lock, RotateCcw, ShieldOff, Trash2 } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -27,6 +27,7 @@ export function DeletedDocuments() {
   const [page, setPage] = useState(1);
   const [purgeTarget, setPurgeTarget] = useState(null);
   const [purging, setPurging] = useState(false);
+  const [restoringId, setRestoringId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -63,16 +64,32 @@ export function DeletedDocuments() {
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
+  const handleRestore = async (doc) => {
+    if (restoringId || purging) return;
+    setRestoringId(doc.id);
+    try {
+      await documentService.restore(doc.id);
+      toast.success(
+        `"${doc.original_filename}" restored as private. Previous sharing permissions were removed.`
+      );
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to restore document."));
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   const confirmPermanentDelete = async () => {
-    if (!purgeTarget || purging) return;
+    if (!purgeTarget || purging || restoringId) return;
     setPurging(true);
     try {
       await documentService.permanentlyDelete(purgeTarget.id);
-      toast.success(`Permanently removed deletion record for "${purgeTarget.original_filename}".`);
+      toast.success(`"${purgeTarget.original_filename}" permanently deleted.`);
       setPurgeTarget(null);
       await load();
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Failed to permanently delete document record."));
+      toast.error(extractErrorMessage(err, "Failed to permanently delete document."));
     } finally {
       setPurging(false);
     }
@@ -84,7 +101,7 @@ export function DeletedDocuments() {
     <div className="space-y-5">
       <PageHeader
         title="Deleted Documents"
-        description="Deletion history for documents you previously removed. File binaries are purged immediately upon deletion and cannot be recovered."
+        description="Soft-deleted documents retained in private GridFS storage. Restoring returns a document strictly as Private."
         actions={
           <Link to="/documents">
             <Button variant="outline">Back to My Documents</Button>
@@ -95,7 +112,9 @@ export function DeletedDocuments() {
       <div className="flex items-start gap-2.5 rounded-2xl border border-[#B6D4EF]/70 bg-[#F0F6FB] px-4 py-3 text-xs text-[#171717]">
         <Info className="w-4 h-4 text-sky-800 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          To maximize confidentiality, TrustVault purges encrypted file contents from GridFS immediately when a document is deleted and revokes all shares. Permanently deleting a record below removes its remaining metadata entry forever while keeping tamper-evident audit logs intact.
+          Soft deletion immediately revokes all active shares and blocks every recipient.{" "}
+          <strong>Restoring</strong> moves the document back to <strong>My Documents as Private</strong>{" "}
+          without restoring previous permissions. <strong>Permanently deleting</strong> removes both the encrypted GridFS binary and metadata forever while keeping audit logs intact.
         </p>
       </div>
 
@@ -133,7 +152,7 @@ export function DeletedDocuments() {
           title={docs.length === 0 ? "No deleted documents" : "No matching deleted records"}
           description={
             docs.length === 0
-              ? "When you delete a document from My Documents, its deletion history will appear here."
+              ? "When you delete a document from My Documents, it moves here until you restore or permanently delete it."
               : "Try clearing your search filter."
           }
           action={
@@ -154,7 +173,7 @@ export function DeletedDocuments() {
                   <th className="px-5 py-3">Document Name</th>
                   <th className="px-5 py-3">Original Owner</th>
                   <th className="px-5 py-3">Deleted On</th>
-                  <th className="px-5 py-3">Storage State</th>
+                  <th className="px-5 py-3">Recovery State</th>
                   <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -162,6 +181,8 @@ export function DeletedDocuments() {
                 {paginated.map((doc) => {
                   const ownerLabel =
                     doc.owner?.full_name || doc.owner?.name || user?.full_name || user?.name || user?.email;
+                  const canRestore = doc.recoverable !== false;
+                  const busy = restoringId === doc.id || purging;
                   return (
                     <tr key={doc.id} className="hover:bg-[#FAFAFA]/70 transition-colors">
                       <td className="px-5 py-3.5">
@@ -187,10 +208,17 @@ export function DeletedDocuments() {
                         {formatDateTime(doc.deleted_at)}
                       </td>
                       <td className="px-5 py-3.5">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 border border-rose-200/80">
-                          <ShieldOff className="w-3 h-3" />
-                          Binary Purged (Not Recoverable)
-                        </span>
+                        {canRestore ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FBF8E9] px-2.5 py-0.5 text-xs font-medium text-amber-900 border border-[#F5DF91]">
+                            <Lock className="w-3 h-3" />
+                            Private on Restore
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 border border-rose-200/80">
+                            <ShieldOff className="w-3 h-3" />
+                            Binary Purged
+                          </span>
+                        )}
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center justify-end gap-2">
@@ -202,11 +230,23 @@ export function DeletedDocuments() {
                             <History className="w-3.5 h-3.5" />
                             Audit
                           </Link>
+                          {canRestore && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => handleRestore(doc)}
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              {restoringId === doc.id ? "Restoring..." : "Restore"}
+                            </Button>
+                          )}
                           <Button
                             type="button"
                             variant="dangerSoft"
                             size="sm"
-                            disabled={purging}
+                            disabled={busy}
                             onClick={() => setPurgeTarget(doc)}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -226,6 +266,8 @@ export function DeletedDocuments() {
             {paginated.map((doc) => {
               const ownerLabel =
                 doc.owner?.full_name || doc.owner?.name || user?.full_name || user?.name || user?.email;
+              const canRestore = doc.recoverable !== false;
+              const busy = restoringId === doc.id || purging;
               return (
                 <div key={doc.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -233,30 +275,35 @@ export function DeletedDocuments() {
                       <p className="font-medium text-sm text-[#171717] break-words">
                         {doc.original_filename}
                       </p>
-                      <p className="text-xs text-[#6B7280] mt-0.5">
-                        Owner: {ownerLabel}
-                      </p>
+                      <p className="text-xs text-[#6B7280] mt-0.5">Owner: {ownerLabel}</p>
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 border border-rose-200/80 shrink-0">
-                      Purged
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FBF8E9] px-2 py-0.5 text-[11px] font-medium text-amber-900 border border-[#F5DF91] shrink-0">
+                      {canRestore ? "Recoverable" : "Purged"}
                     </span>
                   </div>
                   <p className="text-xs text-[#6B7280]">
                     {doc.file_extension?.replace(".", "").toUpperCase()} · {formatBytes(doc.file_size)} · Deleted{" "}
                     {formatDateTime(doc.deleted_at)}
                   </p>
-                  <div className="flex items-center gap-2">
-                    <Link to={`/audit-logs?documentId=${doc.id}`} className="flex-1">
-                      <Button variant="outline" size="sm" className="w-full gap-1">
-                        <History className="w-3.5 h-3.5" />
-                        Audit
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canRestore && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => handleRestore(doc)}
+                        className="flex-1 gap-1"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        {restoringId === doc.id ? "Restoring..." : "Restore"}
                       </Button>
-                    </Link>
+                    )}
                     <Button
                       type="button"
                       variant="dangerSoft"
                       size="sm"
-                      disabled={purging}
+                      disabled={busy}
                       onClick={() => setPurgeTarget(doc)}
                       className="flex-1 gap-1"
                     >
@@ -281,8 +328,8 @@ export function DeletedDocuments() {
 
       <ConfirmDialog
         open={Boolean(purgeTarget)}
-        title="Permanently Delete Metadata Record?"
-        message={`Permanently deleting "${purgeTarget?.original_filename}" cannot be undone. This removes the remaining document metadata record from your Deleted Documents history while preserving tamper-evident audit logs.`}
+        title="Permanently Delete Document?"
+        message={`Permanently deleting "${purgeTarget?.original_filename}" cannot be undone. This removes the encrypted file from GridFS storage and deletes its metadata forever while preserving tamper-evident audit logs.`}
         confirmLabel="Permanently Delete"
         loading={purging}
         onConfirm={confirmPermanentDelete}

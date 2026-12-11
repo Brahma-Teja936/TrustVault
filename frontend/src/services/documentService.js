@@ -54,4 +54,9 @@ export const documentService = {
     const resp = await apiClient.delete(`/api/documents/${id}/permanent`);
     return resp.data;
   },
+
+  async restore(id) {
+    const resp = await apiClient.post(`/api/documents/${id}/restore`);
+    return resp.data;
+  },
 };

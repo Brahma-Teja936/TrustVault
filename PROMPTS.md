@@ -245,3 +245,19 @@ User requested (1) a comprehensive hackathon security and G1–G5 audit with 4 a
 ### Verification Performed
 - Ran `python -m pytest --cov=app --cov-report=term-missing -v`: **29 passed in 7.63s** (**82% backend statement coverage**).
 - Ran `npm --prefix frontend run build`: `vite build` succeeded (`2241 modules transformed` in `19.17s`).
+
+
+---
+
+## Entry 13 — 2026-12-11 — Favourites, Multi-User Simultaneous Sharing, Bulk Revoke & Soft-Delete/Private Restoration
+
+### Prompt Summary
+User requested:
+1. Favourites / Starred Documents across listings, left sidebar, and dedicated `Favourites` page.
+2. Multi-user simultaneous document sharing (searchable picker, chips with per-recipient `VIEW`/`DOWNLOAD` permissions, confirmation screen) + multi-select bulk revocation in `Manage Sharing`.
+3. Secure Soft Deletion & Private-Only Restoration workflow (soft delete retains GridFS binary and revokes shares; restore returns document strictly as `PRIVATE` without restoring old sharing permissions; permanent delete purges GridFS + metadata while preserving audit history).
+
+### Implementation & Verification Summary
+- Added `favourites` collection & unique `(user_id, document_id)` index, `favourite_service.py`, `favourite_routes.py`, `FavouriteButton.jsx`, `Favourites.jsx`, plus `/api/documents/<id>/share/bulk` and `/api/documents/<id>/shares/bulk-revoke`, `MultiUserSharePanel.jsx`, `ShareDocumentModal.jsx`, and bulk-revoke UI in `ManageSharing.jsx`.
+- Updated `delete_document`, `restore_deleted_document`, `permanently_delete_document`, `can_manage_deleted_document` (owner or authorized `ADMIN`), and `DeletedDocuments.jsx` for true soft-delete + always-private restore + permanent purge.
+- Verified with isolated `pytest` (`32 passed in 5.37s`, `82%` coverage), real MongoDB Atlas (`test_deleted_documents.py` + `test_gridfs.py`: `6 passed in 144.75s`; `test_favourites_and_bulk_sharing.py`: `2 passed in 87.48s`), `npm --prefix frontend run build` (`✓ built in 19.73s`), and live Vite + Flask + Atlas E2E (`LIVE_ENHANCEMENT_E2E_PASSED`).

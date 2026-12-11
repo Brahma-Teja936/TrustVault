@@ -18,13 +18,13 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `POST /api/documents/upload` — `multipart/form-data` with `file` (and optional `description`). Allowed: `.pdf`, `.doc`, `.docx`, `.txt`, `.png`, `.jpg`, `.jpeg`.
 - `GET /api/documents` — List documents owned by the authenticated user.
 - `GET /api/documents/shared-with-me` — List active documents shared with the user.
-- `GET /api/documents/deleted` — Owner-only list of deleted documents (deletion history).
+- `GET /api/documents/deleted` — Owner-scoped (or `ADMIN`) list of soft-deleted documents.
 - `GET /api/documents/<document_id>` — Authorized metadata (`404` if unauthorized/missing).
 - `GET /api/documents/<document_id>/view` — Streams file inline (or safe plain-text preview for `.doc`/`.docx`).
 - `GET /api/documents/<document_id>/download` — Streams attachment (`OWNER` or `DOWNLOAD` only; `403` for `VIEW` recipients).
-- `DELETE /api/documents/<document_id>` — Owner-only deletion (deletes GridFS file + chunks, revokes active shares, preserves deletion record & audit trail).
-- `POST /api/documents/<document_id>/restore` — Owner-only restoration check (enforces `403`/`404` authz; returns `409` because GridFS binaries are permanently purged on deletion).
-- `DELETE /api/documents/<document_id>/permanent` — Owner-only permanent removal of deleted document metadata while preserving tamper-evident `audit_logs`.
+- `DELETE /api/documents/<document_id>` — Owner-only soft deletion (keeps GridFS file intact, moves to Deleted Documents, immediately revokes all active shares, logs `DOCUMENT_DELETED` & `ACCESS_REVOKED`).
+- `POST /api/documents/<document_id>/restore` — Owner or `ADMIN` restoration; returns document strictly as `PRIVATE` (`share_count: 0`, all prior shares invalidated) and logs `DOCUMENT_RESTORE` + `PERMISSION_CHANGED`.
+- `DELETE /api/documents/<document_id>/permanent` — Owner or `ADMIN` permanent deletion (removes GridFS file + chunks and document metadata while preserving tamper-evident `audit_logs`).
 
 ## Sharing & Immediate Revocation
 - `POST /api/shares` — Body: `{ document_id, recipient_email, permission: "VIEW"|"DOWNLOAD" }`.
