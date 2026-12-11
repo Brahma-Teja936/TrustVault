@@ -43,6 +43,11 @@ def register_request_middleware(app):
             g.session_revoked_reason = "account_disabled"
             return
 
+        if int(session.get("session_version", 1)) != int(user.get("session_version", 1)):
+            session.clear()
+            g.session_revoked_reason = "session_invalidated"
+            return
+
         g.current_user = user
 
 

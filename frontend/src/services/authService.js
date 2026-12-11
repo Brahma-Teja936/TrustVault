@@ -33,31 +33,49 @@ export const authService = {
     }
   },
 
+  async getPredefinedSecurityQuestions() {
+    const resp = await apiClient.get("/api/auth/security-questions/predefined");
+    return resp.data?.questions || [];
+  },
+
+  async getSecurityQuestionsStatus() {
+    const resp = await apiClient.get("/api/auth/security-questions/status");
+    return resp.data?.security_questions;
+  },
+
+  async setupSecurityQuestions(payload) {
+    const resp = await apiClient.post("/api/auth/security-questions/setup", payload);
+    return resp.data;
+  },
+
+  async verifyManageSecurityQuestions(payload) {
+    const resp = await apiClient.post("/api/auth/security-questions/verify-manage", payload);
+    return resp.data;
+  },
+
+  async updateSecurityQuestions(payload) {
+    const resp = await apiClient.put("/api/auth/security-questions", payload);
+    return resp.data;
+  },
+
+  async changePassword(payload) {
+    const resp = await apiClient.post("/api/auth/change-password", payload);
+    setCsrfToken(null);
+    return resp.data;
+  },
+
   async forgotPassword(email) {
-    try {
-      const resp = await apiClient.post("/api/auth/forgot-password", { email });
-      return resp.data;
-    } catch (err) {
-      if (err?.response?.status === 404 || err?.response?.status === 405) {
-        throw new Error(
-          "Self-service password reset email delivery is not enabled on this backend. Please contact your TrustVault administrator."
-        );
-      }
-      throw err;
-    }
+    const resp = await apiClient.post("/api/auth/forgot-password", { email });
+    return resp.data;
+  },
+
+  async verifyRecoveryAnswers(payload) {
+    const resp = await apiClient.post("/api/auth/forgot-password/verify", payload);
+    return resp.data;
   },
 
   async resetPassword(payload) {
-    try {
-      const resp = await apiClient.post("/api/auth/reset-password", payload);
-      return resp.data;
-    } catch (err) {
-      if (err?.response?.status === 404 || err?.response?.status === 405) {
-        throw new Error(
-          "Self-service password reset is not enabled on this backend. Please contact your TrustVault administrator."
-        );
-      }
-      throw err;
-    }
+    const resp = await apiClient.post("/api/auth/reset-password", payload);
+    return resp.data;
   },
 };

@@ -79,6 +79,7 @@ def create_user(
         "profile_image_id": None,
         "role": role,
         "is_active": True,
+        "session_version": 1,
         "created_at": now,
         "updated_at": now,
         "last_login": None,

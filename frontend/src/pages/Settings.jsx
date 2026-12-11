@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Lock, LogOut, ShieldCheck } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
+import { SecurityQuestionsPanel } from "../components/security/SecurityQuestionsPanel";
+import { ChangePasswordPanel } from "../components/security/ChangePasswordPanel";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -74,18 +76,28 @@ export function Settings() {
   const selectedCountry = watch("country");
 
   useEffect(() => {
-    profileService.getProfile().then(({ preferences }) => {
-      setPhotoUrl(preferences.photoDataUrl || "");
-      setNotifPrefs(preferences.notifications);
-      setUiPrefs(preferences.interfacePrefs);
-      reset({
-        displayName: preferences.displayName,
-        email: preferences.email,
-        country: preferences.country,
-        state: preferences.state,
-        phone: preferences.phone,
+    let active = true;
+    profileService
+      .getProfile()
+      .then(({ preferences }) => {
+        if (!active) return;
+        setPhotoUrl(preferences.photoDataUrl || "");
+        setNotifPrefs(preferences.notifications);
+        setUiPrefs(preferences.interfacePrefs);
+        reset({
+          displayName: preferences.displayName,
+          email: preferences.email,
+          country: preferences.country,
+          state: preferences.state,
+          phone: preferences.phone,
+        });
+      })
+      .catch(() => {
+        // Keep defaults from AuthContext if profile refresh fails transiently
       });
-    });
+    return () => {
+      active = false;
+    };
   }, [reset]);
 
   const handlePhotoPick = (e) => {
@@ -331,45 +343,41 @@ export function Settings() {
 
       {/* SECURITY TAB */}
       {activeTab === "security" && (
-        <div className="rounded-2xl border border-[#EBEBEB] bg-white p-7 shadow-2xs space-y-6">
-          <h2 className="text-base font-semibold text-[#171717]">Session & Password Security</h2>
+        <div className="space-y-5">
+          <SecurityQuestionsPanel />
 
-          <div className="rounded-xl bg-[#F0F6FB] border border-[#B6D4EF]/60 p-4 flex items-start gap-3">
-            <ShieldCheck className="w-5 h-5 text-sky-800 shrink-0 mt-0.5" />
-            <div className="text-xs text-[#171717] space-y-1">
-              <p className="font-semibold">Active Server-Side Session</p>
-              <p className="text-[#525252]">
-                Protected with HttpOnly cookies, CSRF token synchronization, and per-request active-account verification. Last sign-in: {formatDateTime(user?.last_login_at)}.
-              </p>
-            </div>
-          </div>
+          <ChangePasswordPanel />
 
-          <div className="rounded-xl border border-[#EBEBEB] p-4 space-y-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-[#171717]">
-              <Lock className="w-4 h-4" />
-              Password Changes
-            </div>
-            <p className="text-xs text-[#6B7280]">
-              Self-service password rotation is not exposed on the current backend API. Contact your administrator if your credentials need rotation.
-            </p>
-          </div>
+          <div className="rounded-2xl border border-[#EBEBEB] bg-white p-7 shadow-2xs space-y-5">
+            <h2 className="text-base font-semibold text-[#171717]">Session Security</h2>
 
-          <div className="border-t border-[#EBEBEB] pt-5 flex items-center justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-[#171717]">Current Session</p>
-              <p className="text-xs text-[#6B7280]">Sign out and invalidate your server-side session immediately.</p>
+            <div className="rounded-xl bg-[#F0F6FB] border border-[#B6D4EF]/60 p-4 flex items-start gap-3">
+              <ShieldCheck className="w-5 h-5 text-sky-800 shrink-0 mt-0.5" />
+              <div className="text-xs text-[#171717] space-y-1">
+                <p className="font-semibold">Active Server-Side Session</p>
+                <p className="text-[#525252]">
+                  Protected with HttpOnly cookies, CSRF token synchronization, and per-request active-account verification. Last sign-in: {formatDateTime(user?.last_login_at)}.
+                </p>
+              </div>
             </div>
-            <Button
-              variant="dangerSoft"
-              onClick={async () => {
-                await logout();
-                toast.info("Signed out.");
-                navigate("/login");
-              }}
-            >
-              <LogOut className="w-4 h-4" />
-              Sign out
-            </Button>
+
+            <div className="border-t border-[#EBEBEB] pt-5 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-[#171717]">Current Session</p>
+                <p className="text-xs text-[#6B7280]">Sign out and invalidate your server-side session immediately.</p>
+              </div>
+              <Button
+                variant="dangerSoft"
+                onClick={async () => {
+                  await logout();
+                  toast.info("Signed out.");
+                  navigate("/login");
+                }}
+              >
+                <LogOut className="w-4 h-4" />
+                Sign out
+              </Button>
+            </div>
           </div>
         </div>
       )}

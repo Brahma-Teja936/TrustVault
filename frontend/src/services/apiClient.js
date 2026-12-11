@@ -40,9 +40,24 @@ apiClient.interceptors.response.use(
     }
     return response;
   },
-  (error) => {
-    if (error?.response?.status === 400 && /csrf/i.test(error?.response?.data?.error || "")) {
+  async (error) => {
+    const originalConfig = error?.config;
+    const errText = error?.response?.data?.error || error?.response?.data?.message || "";
+    if (error?.response?.status === 400 && /csrf/i.test(errText)) {
       inMemoryCsrfToken = null;
+      if (originalConfig && !originalConfig._csrfRetried) {
+        originalConfig._csrfRetried = true;
+        try {
+          const freshToken = await ensureCsrfToken();
+          if (freshToken) {
+            originalConfig.headers = originalConfig.headers || {};
+            originalConfig.headers["X-CSRFToken"] = freshToken;
+            return apiClient(originalConfig);
+          }
+        } catch {
+          // Fall through to reject original CSRF error
+        }
+      }
     }
     return Promise.reject(error);
   }

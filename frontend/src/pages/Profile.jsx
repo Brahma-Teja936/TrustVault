@@ -9,7 +9,15 @@ import { Avatar } from "../components/common/Avatar";
 import { Button } from "../components/common/Button";
 import { FormInput, FormSelect } from "../components/common/FormControls";
 import { StatusBadge } from "../components/common/Badges";
+import { Tabs } from "../components/common/Tabs";
+import { SecurityQuestionsPanel } from "../components/security/SecurityQuestionsPanel";
+import { ChangePasswordPanel } from "../components/security/ChangePasswordPanel";
 import { formatDateTime, extractErrorMessage } from "../utils/format";
+
+const PROFILE_TABS = [
+  { id: "basic", label: "Profile" },
+  { id: "security", label: "Security" },
+];
 
 const STATES_BY_COUNTRY = {
   "United States": ["California", "New York", "Texas", "Washington", "Massachusetts"],
@@ -24,6 +32,7 @@ export function Profile() {
   const toast = useToast();
   const fileInputRef = useRef(null);
   const [photoUrl, setPhotoUrl] = useState("");
+  const [activeTab, setActiveTab] = useState("basic");
 
   const {
     register,
@@ -46,16 +55,26 @@ export function Profile() {
   const selectedCountry = watch("country");
 
   useEffect(() => {
-    profileService.getProfile().then(({ preferences }) => {
-      setPhotoUrl(preferences.photoDataUrl || "");
-      reset({
-        displayName: preferences.displayName,
-        email: preferences.email,
-        country: preferences.country,
-        state: preferences.state,
-        phone: preferences.phone,
+    let active = true;
+    profileService
+      .getProfile()
+      .then(({ preferences }) => {
+        if (!active) return;
+        setPhotoUrl(preferences.photoDataUrl || "");
+        reset({
+          displayName: preferences.displayName,
+          email: preferences.email,
+          country: preferences.country,
+          state: preferences.state,
+          phone: preferences.phone,
+        });
+      })
+      .catch(() => {
+        // Initial form defaults from AuthContext remain intact on transient fetch errors
       });
-    });
+    return () => {
+      active = false;
+    };
   }, [reset]);
 
   const handlePhotoPick = (e) => {
@@ -91,13 +110,22 @@ export function Profile() {
 
   return (
     <div className="max-w-[560px] space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-[#171717] tracking-tight">User Profile</h1>
-        <StatusBadge status={user?.is_active} />
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-semibold text-[#171717] tracking-tight">User Profile</h1>
+          <StatusBadge status={user?.is_active} />
+        </div>
+        <Tabs tabs={PROFILE_TABS} activeTab={activeTab} onChange={setActiveTab} />
       </div>
 
-      {/* Reference Screenshot 46 Profile Information Card */}
-      <div className="rounded-2xl border border-[#EBEBEB] bg-white p-7 shadow-2xs space-y-6">
+      {activeTab === "security" ? (
+        <div className="space-y-5">
+          <SecurityQuestionsPanel />
+          <ChangePasswordPanel />
+        </div>
+      ) : (
+        /* Reference Screenshot 46 Profile Information Card */
+        <div className="rounded-2xl border border-[#EBEBEB] bg-white p-7 shadow-2xs space-y-6">
         <h2 className="text-base font-semibold text-[#171717]">Profile information</h2>
 
         <div className="space-y-2">
@@ -180,7 +208,8 @@ export function Profile() {
             </span>
           </div>
         </form>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
