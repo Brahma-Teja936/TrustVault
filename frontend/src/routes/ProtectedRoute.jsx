@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { buildLoginRedirectUrl } from "../services/apiClient";
 
-export function ProtectedRoute({ requireAdmin = false }) {
+export function ProtectedRoute({ requireAdmin = false, requireSuperAdmin = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
 
@@ -20,8 +20,26 @@ export function ProtectedRoute({ requireAdmin = false }) {
     return <Navigate to={target} replace state={{ from: location }} />;
   }
 
-  if (requireAdmin && user.role !== "ADMIN") {
-    return <Navigate to="/unauthorized" replace />;
+  if (requireSuperAdmin) {
+    if (user.role !== "super_admin") {
+      return <Navigate to="/unauthorized" replace />;
+    }
+    return <Outlet />;
+  }
+
+  if (requireAdmin) {
+    if (user.role !== "ADMIN" && user.role !== "super_admin") {
+      return <Navigate to="/unauthorized" replace />;
+    }
+    return <Outlet />;
+  }
+
+  if (
+    user.role === "super_admin" &&
+    !location.pathname.startsWith("/super-admin") &&
+    location.pathname !== "/unauthorized"
+  ) {
+    return <Navigate to="/super-admin" replace />;
   }
 
   return <Outlet />;

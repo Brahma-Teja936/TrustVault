@@ -175,9 +175,9 @@ def can_view_audit_logs(user: dict | None, document: dict | None = None) -> tupl
     if not _is_active_user(user):
         return False, 401, "Authentication required."
     if document is None:
-        return True, 200, "admin" if user.get("role") == "ADMIN" else "self_scoped"
+        return True, 200, "admin" if user.get("role") in ("ADMIN", "super_admin") else "self_scoped"
     if str(document.get("owner_id")) == str(user.get("_id")):
         return True, 200, "owner"
-    if user.get("role") == "ADMIN":
+    if user.get("role") in ("ADMIN", "super_admin"):
         return True, 200, "admin"
     return False, 404, "Document not found."

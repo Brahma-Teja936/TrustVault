@@ -37,7 +37,7 @@ def list_audit_events():
     outcome_filter = request.args.get("outcome")
 
     query = {}
-    if user.get("role") != "ADMIN":
+    if user.get("role") not in ("ADMIN", "super_admin"):
         owned_doc_ids = [
             str(d["_id"])
             for d in db.documents.find({"owner_id": user["_id"]}, {"_id": 1})

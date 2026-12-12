@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, Eye, FileText, Lock, Share2, Trash2, Upload, Users } from "lucide-react";
+import { Download, Eye, FileText, Lock, Search, Share2, Trash2, Upload, Users, X } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { useToast } from "../context/ToastContext";
 import { PageHeader } from "../components/common/PageHeader";
 import { Button } from "../components/common/Button";
-import { SearchFilterBar } from "../components/common/SearchFilterBar";
 import { Pagination } from "../components/common/Pagination";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { EmptyState } from "../components/common/EmptyState";
@@ -20,53 +19,83 @@ const PAGE_SIZE = 8;
 export function MyDocuments() {
   const toast = useToast();
   const [docs, setDocs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({ total: 0, shared: 0, private: 0 });
+  const [totalFiltered, setTotalFiltered] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [fileType, setFileType] = useState("all");
+  const [dateRange, setDateRange] = useState("all");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [sharingFilter, setSharingFilter] = useState("ALL");
   const [sortBy, setSortBy] = useState("newest");
   const [page, setPage] = useState(1);
+
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
 
+  // Debounce search requests (300ms)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
   const load = useCallback(async () => {
-    setLoading(true);
+    if (dateRange === "custom" && startDate && endDate && startDate > endDate) {
+      setError("Start date must be before or equal to end date.");
+      return;
+    }
+
+    setFetching(true);
     setError("");
     try {
-      const list = await documentService.listMine();
-      setDocs(list);
+      const result = await documentService.searchMine({
+        q: debouncedQuery || undefined,
+        file_type: fileType !== "all" ? fileType : undefined,
+        date_range: dateRange !== "all" ? dateRange : undefined,
+        start_date: dateRange === "custom" && startDate ? startDate : undefined,
+        end_date: dateRange === "custom" && endDate ? endDate : undefined,
+        sharing: sharingFilter !== "ALL" ? sharingFilter : undefined,
+        sort: sortBy,
+        page,
+        limit: PAGE_SIZE,
+      });
+      setDocs(result.documents || []);
+      setTotalFiltered(result.total ?? 0);
+      setTotalPages(Math.max(1, result.total_pages ?? 1));
+      setStats(result.stats || { total: 0, shared: 0, private: 0 });
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to load your documents."));
     } finally {
-      setLoading(false);
+      setFetching(false);
+      setInitialLoading(false);
     }
-  }, []);
+  }, [debouncedQuery, fileType, dateRange, startDate, endDate, sharingFilter, sortBy, page]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return docs
-      .filter((d) => {
-        if (q && !d.original_filename.toLowerCase().includes(q)) return false;
-        if (sharingFilter === "SHARED" && (d.share_count || 0) === 0) return false;
-        if (sharingFilter === "PRIVATE" && (d.share_count || 0) > 0) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === "oldest") return new Date(a.created_at) - new Date(b.created_at);
-        if (sortBy === "name") return a.original_filename.localeCompare(b.original_filename);
-        if (sortBy === "size") return (b.file_size || 0) - (a.file_size || 0);
-        return new Date(b.created_at) - new Date(a.created_at);
-      });
-  }, [docs, search, sharingFilter, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const clearAllFilters = () => {
+    setSearchInput("");
+    setDebouncedQuery("");
+    setFileType("all");
+    setDateRange("all");
+    setStartDate("");
+    setEndDate("");
+    setSharingFilter("ALL");
+    setSortBy("newest");
+    setPage(1);
+  };
 
   const handleDownload = async (doc) => {
     try {
@@ -100,9 +129,13 @@ export function MyDocuments() {
     }
   };
 
-  if (loading) return <LoadingSkeleton rows={6} />;
+  if (initialLoading) return <LoadingSkeleton rows={6} />;
 
-  const sharedCount = docs.filter((d) => (d.share_count || 0) > 0).length;
+  const hasActiveFilters =
+    Boolean(debouncedQuery) ||
+    fileType !== "all" ||
+    dateRange !== "all" ||
+    sharingFilter !== "ALL";
 
   return (
     <div className="space-y-5">
@@ -123,54 +156,145 @@ export function MyDocuments() {
       <div className="grid grid-cols-3 gap-3">
         <div className="rounded-xl border border-[#EBEBEB] bg-white px-4 py-3">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[#737373]">Total</p>
-          <p className="text-xl font-semibold text-[#171717] mt-0.5">{docs.length}</p>
+          <p className="text-xl font-semibold text-[#171717] mt-0.5">{stats.total}</p>
         </div>
         <div className="rounded-xl border border-[#EBEBEB] bg-white px-4 py-3">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[#737373]">Shared</p>
-          <p className="text-xl font-semibold text-[#171717] mt-0.5">{sharedCount}</p>
+          <p className="text-xl font-semibold text-[#171717] mt-0.5">{stats.shared}</p>
         </div>
         <div className="rounded-xl border border-[#EBEBEB] bg-white px-4 py-3">
           <p className="text-[11px] font-medium uppercase tracking-wide text-[#737373]">Private Only</p>
-          <p className="text-xl font-semibold text-[#171717] mt-0.5">{docs.length - sharedCount}</p>
+          <p className="text-xl font-semibold text-[#171717] mt-0.5">{stats.private}</p>
         </div>
       </div>
 
-      <SearchFilterBar
-        searchValue={search}
-        onSearchChange={(val) => {
-          setSearch(val);
-          setPage(1);
-        }}
-        searchPlaceholder="Search documents by filename..."
-        filters={[
-          {
-            key: "sharing",
-            label: "Sharing status",
-            value: sharingFilter,
-            onChange: (val) => {
-              setSharingFilter(val);
-              setPage(1);
-            },
-            options: [
-              { value: "ALL", label: "All statuses" },
-              { value: "SHARED", label: "Shared" },
-              { value: "PRIVATE", label: "Private" },
-            ],
-          },
-          {
-            key: "sort",
-            label: "Sort order",
-            value: sortBy,
-            onChange: setSortBy,
-            options: [
-              { value: "newest", label: "Newest first" },
-              { value: "oldest", label: "Oldest first" },
-              { value: "name", label: "Filename A–Z" },
-              { value: "size", label: "Largest size" },
-            ],
-          },
-        ]}
-      />
+      {/* Compact Search, File Type, Date Filter & Sort Bar */}
+      <div className="rounded-xl border border-[#EBEBEB] bg-white p-3.5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search documents by name, type or keyword..."
+              className="w-full rounded-lg border border-[#E5E5E5] bg-[#FAFAFA] pl-9 pr-9 py-2 text-sm text-[#171717] placeholder:text-[#9CA3AF] focus:bg-white focus:border-[#2563EB] focus:outline-none"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchInput("");
+                  setDebouncedQuery("");
+                  setPage(1);
+                }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#171717] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="File type filter"
+              value={fileType}
+              onChange={(e) => {
+                setFileType(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#171717] focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="all">All Documents</option>
+              <option value="pdf">PDF</option>
+              <option value="word">Word Documents</option>
+              <option value="excel">Excel Documents</option>
+              <option value="image">Images</option>
+              <option value="other">Other Files</option>
+            </select>
+
+            <select
+              aria-label="Upload date filter"
+              value={dateRange}
+              onChange={(e) => {
+                setDateRange(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#171717] focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="all">Any Upload Date</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+              <option value="custom">Custom Date Range</option>
+            </select>
+
+            <select
+              aria-label="Sharing status"
+              value={sharingFilter}
+              onChange={(e) => {
+                setSharingFilter(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#171717] focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="SHARED">Shared</option>
+              <option value="PRIVATE">Private</option>
+            </select>
+
+            <select
+              aria-label="Sort order"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#171717] focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+              <option value="name_asc">Name A–Z</option>
+              <option value="name_desc">Name Z–A</option>
+              <option value="size_desc">File Size: Largest First</option>
+              <option value="size_asc">File Size: Smallest First</option>
+            </select>
+          </div>
+        </div>
+
+        {dateRange === "custom" && (
+          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-[#F0F0F0]">
+            <label className="text-xs text-[#6B7280] flex items-center gap-2">
+              From
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
+              />
+            </label>
+            <label className="text-xs text-[#6B7280] flex items-center gap-2">
+              To
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-1.5 text-xs text-[#171717]"
+              />
+            </label>
+          </div>
+        )}
+      </div>
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-[#FFF2F0] px-4 py-3 text-sm text-rose-700">
@@ -178,24 +302,32 @@ export function MyDocuments() {
         </div>
       )}
 
-      {filtered.length === 0 ? (
+      {fetching && (
+        <p className="text-xs text-[#737373]">Searching your encrypted document catalog...</p>
+      )}
+
+      {docs.length === 0 ? (
         <EmptyState
           icon={FileText}
-          title={docs.length === 0 ? "No documents uploaded yet" : "No matching documents"}
+          title={hasActiveFilters ? "No matching documents found" : "No documents uploaded yet"}
           description={
-            docs.length === 0
-              ? "Upload a confidential document to store it privately in MongoDB GridFS."
-              : "Try adjusting your search query or filters."
+            hasActiveFilters
+              ? "Try adjusting your search keywords, file type filter, or date range."
+              : "Upload a confidential document to store it privately in MongoDB GridFS."
           }
           action={
-            docs.length === 0 ? (
+            hasActiveFilters ? (
+              <Button variant="outline" onClick={clearAllFilters}>
+                Clear search &amp; filters
+              </Button>
+            ) : (
               <Link to="/upload">
                 <Button>
                   <Upload className="w-4 h-4" />
                   Upload first document
                 </Button>
               </Link>
-            ) : undefined
+            )
           }
         />
       ) : (
@@ -214,7 +346,7 @@ export function MyDocuments() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F2F2]">
-                {paginated.map((doc) => (
+                {docs.map((doc) => (
                   <tr key={doc.id} className="hover:bg-[#FAFAFA] transition-colors">
                     <td className="px-5 py-3.5">
                       <Link
@@ -297,7 +429,7 @@ export function MyDocuments() {
 
           {/* Mobile Card List */}
           <div className="md:hidden divide-y divide-[#EBEBEB]">
-            {paginated.map((doc) => (
+            {docs.map((doc) => (
               <div key={doc.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717]">
@@ -344,9 +476,9 @@ export function MyDocuments() {
           </div>
 
           <Pagination
-            page={safePage}
+            page={page}
             totalPages={totalPages}
-            totalItems={filtered.length}
+            totalItems={totalFiltered}
             pageSize={PAGE_SIZE}
             onPageChange={setPage}
           />

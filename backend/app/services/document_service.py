@@ -1,10 +1,12 @@
 import io
+import math
 import os
+import re
 import secrets
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from flask import Response
 
 from app.database.connection import get_client, run_in_transaction
@@ -22,7 +24,14 @@ from app.services.gridfs_service import (
     store_file_in_gridfs,
 )
 from app.services.favourite_service import get_user_favourite_doc_ids
+from app.services.dashboard_service import (
+    MAX_USER_STORAGE_BYTES,
+    calculate_user_storage,
+    format_bytes_human,
+    get_user_upload_lock,
+)
 from app.services.notification_service import create_notification
+from app.services.spam_service import get_suppressed_spam_doc_ids
 from app.utils.file_validation import INLINE_VIEWABLE_EXTENSIONS, validate_uploaded_file
 from app.utils.validators import iso_utc, parse_object_id, utc_now
 
@@ -56,12 +65,14 @@ def upload_document(
     owner: dict,
     file_storage,
     max_size: int,
+    storage_quota_bytes: int = MAX_USER_STORAGE_BYTES,
     description: str = "",
     bucket_name: str = "fs",
     request_id: str | None = None,
 ):
     """
-    Recoverable GridFS upload workflow: PENDING -> UPLOADED -> AVAILABLE (or FAILED).
+    Recoverable GridFS upload workflow with atomic per-user 1 GB quota enforcement:
+    PENDING (quota-reserved under lock) -> UPLOADED -> AVAILABLE (or FAILED).
     Cleans up GridFS file if metadata persistence or audit logging fails.
     """
     validated, err, status_code = validate_uploaded_file(file_storage, max_size=max_size)
@@ -97,8 +108,40 @@ def upload_document(
         "deleted_at": None,
         "account_deleted_at": None,
     }
-    insert_res = db.documents.insert_one(doc_record)
-    doc_record["_id"] = insert_res.inserted_id
+
+    # Atomic per-user quota check + reservation prevents concurrent uploads from exceeding 1 GB
+    with get_user_upload_lock(str(owner["_id"])):
+        storage = calculate_user_storage(
+            db,
+            owner["_id"],
+            include_pending=True,
+            limit_bytes=storage_quota_bytes,
+        )
+        if storage["used_bytes"] + validated["file_size"] > storage_quota_bytes:
+            remaining_str = format_bytes_human(storage["remaining_bytes"])
+            needed_str = format_bytes_human(validated["file_size"])
+            record_event(
+                db,
+                action="DOCUMENT_UPLOADED",
+                outcome="FAILURE",
+                actor_id=owner["_id"],
+                actor_role=owner.get("role", "USER"),
+                request_id=request_id,
+                details={
+                    "reason": "storage_quota_exceeded",
+                    "remaining_bytes": storage["remaining_bytes"],
+                    "requested_bytes": validated["file_size"],
+                    "limit_bytes": storage_quota_bytes,
+                },
+            )
+            return (
+                None,
+                f"Storage quota exceeded. You have {remaining_str} remaining out of 1 GB, and this file requires {needed_str}.",
+                413,
+            )
+
+        insert_res = db.documents.insert_one(doc_record)
+        doc_record["_id"] = insert_res.inserted_id
 
     file_id = None
     try:
@@ -202,26 +245,179 @@ def reconcile_incomplete_uploads(db, bucket_name: str = "fs", older_than_seconds
     return cleaned_count
 
 
-def list_owner_documents(db, owner_id) -> list[dict]:
-    docs = list(
-        db.documents.find(
-            {"owner_id": owner_id, "upload_status": "AVAILABLE", "deleted_at": None, "account_deleted_at": None}
-        ).sort("created_at", -1)
-    )
+FILE_TYPE_GROUPS = {
+    "pdf": frozenset({".pdf"}),
+    "word": frozenset({".doc", ".docx"}),
+    "excel": frozenset({".xls", ".xlsx", ".csv"}),
+    "image": frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp"}),
+}
+KNOWN_GROUPED_EXTENSIONS = frozenset().union(*FILE_TYPE_GROUPS.values())
+
+
+def _parse_iso_date_boundary(raw_date: str | None, *, end_of_day: bool = False):
+    if not raw_date or not isinstance(raw_date, str):
+        return None, "Invalid date value."
+    try:
+        dt = datetime.strptime(raw_date.strip(), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if end_of_day:
+            dt = dt + timedelta(days=1) - timedelta(microseconds=1)
+        return dt, None
+    except ValueError:
+        return None, "Dates must follow YYYY-MM-DD format."
+
+
+def search_owner_documents(
+    db,
+    owner_id,
+    *,
+    query_text: str = "",
+    file_type: str = "all",
+    date_range: str = "all",
+    start_date: str | None = None,
+    end_date: str | None = None,
+    sharing: str = "ALL",
+    sort_by: str = "newest",
+    page: int | None = None,
+    limit: int | None = None,
+) -> tuple[dict | None, int, str | None]:
+    """
+    Search, filter, sort, and optionally paginate documents owned strictly by `owner_id`.
+    Operates strictly on document metadata; never reads GridFS binary payloads.
+    """
+    base_query = {
+        "owner_id": owner_id,
+        "upload_status": "AVAILABLE",
+        "deleted_at": None,
+        "account_deleted_at": None,
+    }
+
+    query = dict(base_query)
+
+    q_clean = query_text.strip() if isinstance(query_text, str) else ""
+    if q_clean:
+        escaped = re.escape(q_clean)
+        regex = {"$regex": escaped, "$options": "i"}
+        query["$or"] = [
+            {"original_filename": regex},
+            {"file_extension": regex},
+            {"content_type": regex},
+            {"description": regex},
+        ]
+
+    ftype = (file_type or "all").strip().lower()
+    if ftype in FILE_TYPE_GROUPS:
+        query["file_extension"] = {"$in": sorted(FILE_TYPE_GROUPS[ftype])}
+    elif ftype == "other":
+        query["file_extension"] = {"$nin": sorted(KNOWN_GROUPED_EXTENSIONS)}
+
+    drange = (date_range or "all").strip().lower()
+    now = utc_now()
+    if drange == "today":
+        start_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        query["created_at"] = {"$gte": start_today}
+    elif drange == "7d":
+        query["created_at"] = {"$gte": now - timedelta(days=7)}
+    elif drange == "30d":
+        query["created_at"] = {"$gte": now - timedelta(days=30)}
+    elif drange == "custom":
+        date_cond = {}
+        if start_date:
+            s_dt, s_err = _parse_iso_date_boundary(start_date, end_of_day=False)
+            if s_err:
+                return None, 400, s_err
+            date_cond["$gte"] = s_dt
+        if end_date:
+            e_dt, e_err = _parse_iso_date_boundary(end_date, end_of_day=True)
+            if e_err:
+                return None, 400, e_err
+            date_cond["$lte"] = e_dt
+        if "$gte" in date_cond and "$lte" in date_cond and date_cond["$gte"] > date_cond["$lte"]:
+            return None, 400, "Start date must be before or equal to end date."
+        if date_cond:
+            query["created_at"] = date_cond
+
+    # Overall stats across owner's non-deleted documents
+    all_owner_docs = list(db.documents.find(base_query, {"_id": 1}))
+    all_owner_ids = [d["_id"] for d in all_owner_docs]
+    share_counts_map = {}
+    if all_owner_ids:
+        for s in db.shares.find({"document_id": {"$in": all_owner_ids}, "status": "ACTIVE"}, {"document_id": 1}):
+            did = s["document_id"]
+            share_counts_map[did] = share_counts_map.get(did, 0) + 1
+    total_all = len(all_owner_docs)
+    shared_all = sum(1 for did in all_owner_ids if share_counts_map.get(did, 0) > 0)
+
+    docs = list(db.documents.find(query))
     fav_ids = get_user_favourite_doc_ids(db, owner_id)
-    result = []
+
+    sharing_mode = (sharing or "ALL").strip().upper()
+    enriched = []
     for doc in docs:
-        active_shares = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
+        active_shares = share_counts_map.get(doc["_id"], 0)
+        if sharing_mode == "SHARED" and active_shares == 0:
+            continue
+        if sharing_mode == "PRIVATE" and active_shares > 0:
+            continue
         serialized = serialize_document(doc, permission="OWNER", share_count=active_shares)
         serialized["is_favourite"] = str(doc["_id"]) in fav_ids
-        result.append(serialized)
-    return result
+        enriched.append(serialized)
+
+    sort_key = (sort_by or "newest").strip().lower()
+    if sort_key == "oldest":
+        enriched.sort(key=lambda d: d.get("created_at") or "")
+    elif sort_key in ("name_asc", "name"):
+        enriched.sort(key=lambda d: (d.get("original_filename") or "").lower())
+    elif sort_key == "name_desc":
+        enriched.sort(key=lambda d: (d.get("original_filename") or "").lower(), reverse=True)
+    elif sort_key in ("size_desc", "size"):
+        enriched.sort(key=lambda d: d.get("file_size") or 0, reverse=True)
+    elif sort_key == "size_asc":
+        enriched.sort(key=lambda d: d.get("file_size") or 0)
+    else:
+        enriched.sort(key=lambda d: d.get("created_at") or "", reverse=True)
+
+    total_filtered = len(enriched)
+    if page is not None or limit is not None:
+        safe_limit = max(1, min(int(limit or 8), 100))
+        total_pages = max(1, math.ceil(total_filtered / safe_limit))
+        safe_page = max(1, min(int(page or 1), total_pages))
+        start_idx = (safe_page - 1) * safe_limit
+        paged_docs = enriched[start_idx : start_idx + safe_limit]
+    else:
+        safe_limit = total_filtered or 8
+        safe_page = 1
+        total_pages = 1
+        paged_docs = enriched
+
+    return (
+        {
+            "documents": paged_docs,
+            "total": total_filtered,
+            "page": safe_page,
+            "limit": safe_limit,
+            "total_pages": total_pages,
+            "stats": {
+                "total": total_all,
+                "shared": shared_all,
+                "private": total_all - shared_all,
+            },
+        },
+        200,
+        None,
+    )
+
+
+def list_owner_documents(db, owner_id) -> list[dict]:
+    payload, _, _ = search_owner_documents(db, owner_id)
+    return payload["documents"] if payload else []
 
 
 def list_shared_with_user(db, user_id) -> list[dict]:
+    suppressed_doc_ids = get_suppressed_spam_doc_ids(db, user_id)
     shares = list(
         db.shares.find({"recipient_id": user_id, "status": "ACTIVE"}).sort("created_at", -1)
     )
+    shares = [s for s in shares if s["document_id"] not in suppressed_doc_ids]
     if not shares:
         return []
 
@@ -280,6 +476,16 @@ def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | 
     serialized["is_favourite"] = bool(
         db.favourites.find_one({"user_id": user["_id"], "document_id": doc["_id"]}, {"_id": 1})
     )
+    if permission != "OWNER":
+        owner_doc = db.users.find_one({"_id": doc["owner_id"]}, {"full_name": 1, "name": 1, "email": 1})
+        if owner_doc is not None:
+            owner_name = owner_doc.get("full_name") or owner_doc.get("name") or owner_doc.get("email", "")
+            serialized["owner"] = {
+                "id": str(owner_doc["_id"]),
+                "full_name": owner_name,
+                "name": owner_name,
+                "email": owner_doc.get("email", ""),
+            }
     return serialized, 200, None
 
 

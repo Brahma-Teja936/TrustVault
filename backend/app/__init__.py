@@ -1,6 +1,7 @@
 import os
 import secrets
-from flask import Flask
+import time
+from flask import Flask, g, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .config import Config
@@ -14,12 +15,17 @@ from .services.checkpoint_service import validate_signing_keypair
 from .routes.admin_routes import admin_bp
 from .routes.audit_routes import audit_bp
 from .routes.auth_routes import auth_bp
+from .routes.dashboard_routes import dashboard_bp
 from .routes.document_routes import documents_bp
 from .routes.favourite_routes import favourites_bp
 from .routes.health_routes import health_bp
 from .routes.notification_routes import notifications_bp
 from .routes.profile_routes import profile_bp
 from .routes.sharing_routes import sharing_bp
+from .routes.spam_routes import spam_bp
+from .routes.super_admin_routes import super_admin_bp
+from .services.super_admin_auth_service import maybe_provision_super_admin_from_env
+from .services.super_admin_service import record_api_telemetry
 
 
 def create_app(config_class=Config, mongo_client_override=None):
@@ -65,9 +71,15 @@ def create_app(config_class=Config, mongo_client_override=None):
     if frontend_origin == "*":
         raise RuntimeError("FRONTEND_URL cannot be '*' when credentials are enabled.")
 
+    cors_origins = [frontend_origin]
+    if app.config.get("ENV") != "production":
+        for dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+            if dev_origin not in cors_origins:
+                cors_origins.append(dev_origin)
+
     cors.init_app(
         app,
-        resources={r"/api/*": {"origins": [frontend_origin]}},
+        resources={r"/api/*": {"origins": cors_origins}},
         supports_credentials=True,
         allow_headers=["Content-Type", "X-CSRFToken", "X-CSRF-Token"],
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -76,6 +88,23 @@ def create_app(config_class=Config, mongo_client_override=None):
     configure_security_headers(app, talisman)
     register_request_middleware(app)
     register_error_handlers(app)
+    maybe_provision_super_admin_from_env(app)
+
+    @app.before_request
+    def _sa_perf_start():
+        g._req_start = time.perf_counter()
+
+    @app.after_request
+    def _sa_perf_end(response):
+        start_t = getattr(g, "_req_start", None)
+        if start_t is not None and request.path.startswith("/api/"):
+            record_api_telemetry(
+                request.path,
+                request.method,
+                response.status_code,
+                (time.perf_counter() - start_t) * 1000.0,
+            )
+        return response
 
     # Register modular blueprints
     app.register_blueprint(health_bp)
@@ -87,6 +116,9 @@ def create_app(config_class=Config, mongo_client_override=None):
     app.register_blueprint(notifications_bp)
     app.register_blueprint(profile_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(spam_bp)
+    app.register_blueprint(dashboard_bp)
+    app.register_blueprint(super_admin_bp)
 
     @app.cli.command("bootstrap-admin")
     def bootstrap_admin_cli():
@@ -125,6 +157,24 @@ def create_app(config_class=Config, mongo_client_override=None):
             details={"operation": "bootstrap_admin_cli", "email": user_doc["email"]},
         )
         click.echo(f"Created ADMIN user: {user_doc['email']}")
+
+    @app.cli.command("provision-super-admin")
+    def provision_super_admin_cli():
+        """One-time CLI to securely provision the single Super Admin account."""
+        import click
+        from .services.super_admin_auth_service import provision_super_admin
+
+        db = get_db(app)
+        if db is None:
+            raise click.ClickException("Database is not configured (MONGO_URI missing).")
+
+        name = click.prompt("Super Admin name", default="TrustVault Super Admin")
+        email = click.prompt("Super Admin email")
+        password = click.prompt("Super Admin password", hide_input=True, confirmation_prompt=True)
+        sa_doc, _code, err = provision_super_admin(db, full_name=name, email=email, password=password)
+        if err:
+            raise click.ClickException(err)
+        click.echo(f"Provisioned single super_admin account: {sa_doc['email']}")
 
     @app.cli.command("reconcile-uploads")
     def reconcile_uploads_cli():

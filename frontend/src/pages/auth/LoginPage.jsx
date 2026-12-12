@@ -19,6 +19,7 @@ import { loginSchema } from "../../schemas/validationSchemas";
 import { FormInput } from "../../components/common/FormControls";
 import { Button } from "../../components/common/Button";
 import { AccountRecoveryModal } from "../../components/security/AccountRecoveryModal";
+import { SuperAdminLoginModal } from "../../components/security/SuperAdminLoginModal";
 import { extractErrorMessage } from "../../utils/format";
 import loginSecurityVisual from "../../assets/trustvault-login-security.jpg";
 
@@ -46,6 +47,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [superAdminOpen, setSuperAdminOpen] = useState(false);
 
   const {
     register,
@@ -58,7 +60,7 @@ export function LoginPage() {
   });
 
   if (user) {
-    return <Navigate to={nextDestination} replace />;
+    return <Navigate to={user.role === "super_admin" ? "/super-admin" : nextDestination} replace />;
   }
 
   const onSubmit = async (values) => {
@@ -226,6 +228,17 @@ export function LoginPage() {
               );
             })}
           </ul>
+
+          <div className="mt-4 pt-3 border-t border-[#E5E7EB]">
+            <button
+              type="button"
+              onClick={() => setSuperAdminOpen(true)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#B6D4EF] bg-white px-4 py-2.5 text-xs font-semibold text-[#2563EB] hover:bg-[#EAF2FF] hover:border-[#93C5FD] transition-colors shadow-2xs cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              Super Admin Login
+            </button>
+          </div>
         </div>
 
         <footer className="mt-4 pt-3 border-t border-[#E5E7EB]">
@@ -242,6 +255,11 @@ export function LoginPage() {
           setValue("email", restoredEmail, { shouldValidate: true });
           toast.success("Account restored. Please sign in with your credentials.");
         }}
+      />
+
+      <SuperAdminLoginModal
+        open={superAdminOpen}
+        onClose={() => setSuperAdminOpen(false)}
       />
     </div>
   );

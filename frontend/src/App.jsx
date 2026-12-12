@@ -24,6 +24,36 @@ import { Settings } from "./pages/Settings";
 import { AccessDenied } from "./pages/AccessDenied";
 import { NotFound } from "./pages/NotFound";
 import { AdminDashboard } from "./pages/AdminDashboard";
+import { AdminSpamReports } from "./pages/AdminSpamReports";
+import { Spam } from "./pages/Spam";
+import { SuperAdminLayout } from "./components/layout/SuperAdminLayout";
+import { SuperAdminDashboard, SuperAdminAnalytics } from "./pages/superadmin/OverviewSections";
+import {
+  SuperAdminUsers,
+  SuperAdminAccountStatus,
+  SuperAdminRecovery,
+  SuperAdminDeletedRetention,
+} from "./pages/superadmin/UserGovernanceSections";
+import {
+  SuperAdminDocStats,
+  SuperAdminSharingOverview,
+  SuperAdminReports,
+} from "./pages/superadmin/DocumentGovernanceSections";
+import {
+  SuperAdminSecurityMonitoring,
+  SuperAdminIncidents,
+  SuperAdminAuditLogs,
+  SuperAdminActivityHistory,
+  SuperAdminSecurityPolicy,
+} from "./pages/superadmin/SecurityAuditSections";
+import {
+  SuperAdminSystemHealth,
+  SuperAdminPerformance,
+  SuperAdminBackups,
+  SuperAdminNotifications,
+  SuperAdminSettings,
+  SuperAdminProfile,
+} from "./pages/superadmin/SystemAdminSections";
 
 export default function App() {
   return (
@@ -49,6 +79,7 @@ export default function App() {
                 <Route path="/shared-by-me" element={<SharedByMe />} />
                 <Route path="/upload" element={<UploadDocument />} />
                 <Route path="/deleted-documents" element={<DeletedDocuments />} />
+                <Route path="/spam" element={<Spam />} />
                 <Route path="/documents/:id" element={<DocumentDetails />} />
                 <Route path="/documents/:id/sharing" element={<ManageSharing />} />
                 <Route path="/audit-logs" element={<AuditLogs />} />
@@ -66,7 +97,34 @@ export default function App() {
 
                 <Route element={<ProtectedRoute requireAdmin />}>
                   <Route path="/admin" element={<AdminDashboard />} />
+                  <Route path="/admin/spam-reports" element={<AdminSpamReports />} />
                 </Route>
+              </Route>
+            </Route>
+
+            {/* Super Admin Dedicated Governance Console (20 Sections) */}
+            <Route element={<ProtectedRoute requireSuperAdmin />}>
+              <Route element={<SuperAdminLayout />}>
+                <Route path="/super-admin" element={<SuperAdminDashboard />} />
+                <Route path="/super-admin/analytics" element={<SuperAdminAnalytics />} />
+                <Route path="/super-admin/users" element={<SuperAdminUsers />} />
+                <Route path="/super-admin/account-status" element={<SuperAdminAccountStatus />} />
+                <Route path="/super-admin/recovery" element={<SuperAdminRecovery />} />
+                <Route path="/super-admin/documents" element={<SuperAdminDocStats />} />
+                <Route path="/super-admin/sharing" element={<SuperAdminSharingOverview />} />
+                <Route path="/super-admin/reports" element={<SuperAdminReports />} />
+                <Route path="/super-admin/deleted-retention" element={<SuperAdminDeletedRetention />} />
+                <Route path="/super-admin/security" element={<SuperAdminSecurityMonitoring />} />
+                <Route path="/super-admin/incidents" element={<SuperAdminIncidents />} />
+                <Route path="/super-admin/audit-logs" element={<SuperAdminAuditLogs />} />
+                <Route path="/super-admin/activity" element={<SuperAdminActivityHistory />} />
+                <Route path="/super-admin/policies" element={<SuperAdminSecurityPolicy />} />
+                <Route path="/super-admin/health" element={<SuperAdminSystemHealth />} />
+                <Route path="/super-admin/performance" element={<SuperAdminPerformance />} />
+                <Route path="/super-admin/backups" element={<SuperAdminBackups />} />
+                <Route path="/super-admin/notifications" element={<SuperAdminNotifications />} />
+                <Route path="/super-admin/settings" element={<SuperAdminSettings />} />
+                <Route path="/super-admin/profile" element={<SuperAdminProfile />} />
               </Route>
             </Route>
 

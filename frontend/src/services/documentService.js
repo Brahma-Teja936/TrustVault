@@ -1,9 +1,22 @@
 import { apiClient } from "./apiClient";
+import { emitStorageUpdated } from "./dashboardService";
 
 export const documentService = {
-  async listMine() {
-    const resp = await apiClient.get("/api/documents");
+  async listMine(params) {
+    const resp = await apiClient.get("/api/documents", { params });
     return resp.data?.documents || [];
+  },
+
+  async searchMine(params = {}) {
+    const resp = await apiClient.get("/api/documents", { params });
+    return {
+      documents: resp.data?.documents || [],
+      total: resp.data?.total ?? (resp.data?.documents || []).length,
+      page: resp.data?.page ?? 1,
+      limit: resp.data?.limit ?? 8,
+      total_pages: resp.data?.total_pages ?? 1,
+      stats: resp.data?.stats || { total: 0, shared: 0, private: 0 },
+    };
   },
 
   async listSharedWithMe() {
@@ -28,6 +41,7 @@ export const documentService = {
       headers: { "Content-Type": "multipart/form-data" },
       onUploadProgress,
     });
+    emitStorageUpdated();
     return resp.data?.document;
   },
 
@@ -47,16 +61,19 @@ export const documentService = {
 
   async remove(id) {
     const resp = await apiClient.delete(`/api/documents/${id}`);
+    emitStorageUpdated();
     return resp.data;
   },
 
   async permanentlyDelete(id) {
     const resp = await apiClient.delete(`/api/documents/${id}/permanent`);
+    emitStorageUpdated();
     return resp.data;
   },
 
   async restore(id) {
     const resp = await apiClient.post(`/api/documents/${id}/restore`);
+    emitStorageUpdated();
     return resp.data;
   },
 };

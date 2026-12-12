@@ -49,7 +49,7 @@ def create_user(
     state: str = "",
 ) -> tuple[dict | None, str | None, int]:
     """Create a user account with bcrypt password hash and strict field validation."""
-    if role not in ("USER", "ADMIN"):
+    if role not in ("USER", "ADMIN", "super_admin"):
         return None, "Invalid role.", 400
 
     clean_name, name_err = validate_name(full_name)
@@ -112,6 +112,9 @@ def authenticate_user(db, *, email: str, password: str) -> tuple[dict | None, st
 
     if not verify_password(password, user.get("password_hash", "")):
         return user, "invalid_credentials"
+
+    if user.get("role") == "super_admin":
+        return user, "super_admin_portal_required"
 
     if not user.get("is_active", False):
         return user, "account_disabled"

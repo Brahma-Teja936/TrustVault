@@ -10,9 +10,10 @@ import { NotificationDropdown } from "./NotificationDropdown";
 import { ProfileDropdown } from "./ProfileDropdown";
 import { ProfileInformationModal } from "../profile/ProfileInformationModal";
 import { EditProfileModal } from "../profile/EditProfileModal";
+import { StorageIndicator } from "./StorageIndicator";
 
 export function GlobalHeader({ onOpenMobile }) {
-  const { user, unreadNotifications, logout } = useAuth();
+  const { user, unreadNotifications, storageQuota, logout } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -85,7 +86,7 @@ export function GlobalHeader({ onOpenMobile }) {
 
   return (
     <>
-      <header className="tv-global-header sticky top-0 z-30 h-[56px] shrink-0 flex items-center justify-between border-b border-[#EBEBEB] bg-white px-4 sm:px-6 lg:px-8">
+      <header className="tv-global-header sticky top-0 z-30 min-h-[72px] shrink-0 flex items-center justify-between border-b border-[#EBEBEB] bg-white px-4 py-2 sm:px-6 lg:px-8">
         {/* Left: Mobile drawer button + TrustVault branding */}
         <div className="flex items-center gap-2.5 min-w-0">
           {onOpenMobile && (
@@ -108,71 +109,76 @@ export function GlobalHeader({ onOpenMobile }) {
           </Link>
         </div>
 
-        {/* Right: Persistent Notification Bell + Profile Avatar */}
-        <div ref={containerRef} className="relative flex items-center gap-2.5">
-          {/* Notification Bell + Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setProfileOpen(false);
-                setNotifOpen((prev) => !prev);
-              }}
-              aria-label="Notifications"
-              aria-expanded={notifOpen}
-              aria-haspopup="true"
-              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EBEBEB] bg-white text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] transition-colors cursor-pointer"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadNotifications > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563EB] px-1 text-[9px] font-semibold leading-none text-white">
-                  {unreadNotifications > 99 ? "99+" : unreadNotifications}
-                </span>
-              )}
-            </button>
+        {/* Right: Persistent Notification Bell + Profile Avatar with 1 GB Storage Indicator directly below avatar */}
+        <div ref={containerRef} className="relative flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-2.5">
+            {/* Notification Bell + Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen(false);
+                  setNotifOpen((prev) => !prev);
+                }}
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
+                aria-haspopup="true"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EBEBEB] bg-white text-[#525252] hover:bg-[#F5F5F5] hover:text-[#171717] transition-colors cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifications > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2563EB] px-1 text-[9px] font-semibold leading-none text-white">
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                )}
+              </button>
 
-            <NotificationDropdown open={notifOpen} onClose={() => setNotifOpen(false)} />
+              <NotificationDropdown open={notifOpen} onClose={() => setNotifOpen(false)} />
+            </div>
+
+            {/* Profile Avatar + Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setNotifOpen(false);
+                  setProfileOpen((prev) => !prev);
+                }}
+                aria-label="Open profile menu"
+                aria-expanded={profileOpen}
+                aria-haspopup="menu"
+                className="rounded-full p-0.5 transition-all hover:ring-2 hover:ring-[#2563EB]/30 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 cursor-pointer"
+              >
+                <Avatar name={displayName} src={photoUrl} size="sm" />
+              </button>
+
+              <ProfileDropdown
+                open={profileOpen}
+                user={user}
+                photoUrl={photoUrl}
+                unreadNotifications={unreadNotifications}
+                onOpenProfileModal={() => {
+                  setProfileOpen(false);
+                  setProfileModalOpen(true);
+                }}
+                onNavigateNotifications={() => {
+                  setProfileOpen(false);
+                  navigate("/notifications");
+                }}
+                onNavigateSettings={() => {
+                  setProfileOpen(false);
+                  navigate("/settings");
+                }}
+                onRequestSignOut={() => {
+                  setProfileOpen(false);
+                  setLogoutConfirmOpen(true);
+                }}
+              />
+            </div>
           </div>
 
-          {/* Profile Avatar + Dropdown */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setNotifOpen(false);
-                setProfileOpen((prev) => !prev);
-              }}
-              aria-label="Open profile menu"
-              aria-expanded={profileOpen}
-              aria-haspopup="menu"
-              className="rounded-full p-0.5 transition-all hover:ring-2 hover:ring-[#2563EB]/30 focus:outline-none focus:ring-2 focus:ring-[#2563EB]/40 cursor-pointer"
-            >
-              <Avatar name={displayName} src={photoUrl} size="sm" />
-            </button>
-
-            <ProfileDropdown
-              open={profileOpen}
-              user={user}
-              photoUrl={photoUrl}
-              unreadNotifications={unreadNotifications}
-              onOpenProfileModal={() => {
-                setProfileOpen(false);
-                setProfileModalOpen(true);
-              }}
-              onNavigateNotifications={() => {
-                setProfileOpen(false);
-                navigate("/notifications");
-              }}
-              onNavigateSettings={() => {
-                setProfileOpen(false);
-                navigate("/settings");
-              }}
-              onRequestSignOut={() => {
-                setProfileOpen(false);
-                setLogoutConfirmOpen(true);
-              }}
-            />
-          </div>
+          {/* Mandatory 1 GB Remaining Storage Indicator directly below Top-Right Avatar */}
+          <StorageIndicator storage={storageQuota} />
         </div>
       </header>
 

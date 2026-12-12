@@ -20,6 +20,7 @@ _DEFAULT_META = {
     "PASSWORD_RESET_COMPLETED": ("Password reset completed", "Account Security", "/profile"),
     "PASSWORD_RECOVERY_LOCKED": ("Account recovery temporarily locked", "Security Alerts", "/profile"),
     "NEW_LOGIN_DETECTED": ("New sign-in detected", "Security Alerts", "/settings"),
+    "USER_REPORT_ACTION": ("Report review update", "Account Security", "/notifications"),
 }
 
 

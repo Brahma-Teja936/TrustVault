@@ -3,11 +3,13 @@ import { NavLink, useNavigate } from "react-router-dom";
 import {
   Bell,
   FileText,
+  Flag,
   History,
   Home,
   Settings,
   Share2,
   ShieldAlert,
+  ShieldBan,
   ShieldCheck,
   Star,
   Trash2,
@@ -27,6 +29,7 @@ const PRIMARY_NAV = [
   { to: "/shared-by-me", label: "Shared By Me", icon: Share2 },
   { to: "/upload", label: "Upload Document", icon: Upload },
   { to: "/deleted-documents", label: "Deleted Documents", icon: Trash2 },
+  { to: "/spam", label: "Spam", icon: ShieldBan },
   { to: "/audit-logs", label: "Audit Logs", icon: History },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -93,7 +96,10 @@ export function Sidebar({ onCloseMobile }) {
           </div>
         </div>
 
-        {/* Navigation Links */}
+        {/* OVERVIEW Section (Dashboard first at top) */}
+        <p className="px-2.5 mb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
+          Overview
+        </p>
         <nav className="space-y-0.5" aria-label="Primary navigation">
           {PRIMARY_NAV.map((item) => {
             const Icon = item.icon;
@@ -117,7 +123,7 @@ export function Sidebar({ onCloseMobile }) {
         </nav>
 
         {user?.role === "ADMIN" && (
-          <div className="mt-5 pt-4 border-t border-[#F0F0F0]">
+          <div className="mt-5 pt-4 border-t border-[#F0F0F0] space-y-0.5">
             <p className="px-2.5 mb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#9CA3AF]">
               Administration
             </p>
@@ -128,6 +134,14 @@ export function Sidebar({ onCloseMobile }) {
             >
               <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.85} />
               <span>Admin Console</span>
+            </NavLink>
+            <NavLink
+              to="/admin/spam-reports"
+              className={navLinkClass}
+              onClick={() => onCloseMobile?.()}
+            >
+              <Flag className="w-4 h-4 shrink-0" strokeWidth={1.85} />
+              <span>Spam &amp; Reports</span>
             </NavLink>
           </div>
         )}

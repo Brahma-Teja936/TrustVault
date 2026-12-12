@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, Eye, Users } from "lucide-react";
+import { Download, Eye, Flag, ShieldBan, UserCheck, Users } from "lucide-react";
 import { documentService } from "../services/documentService";
+import { spamService } from "../services/spamService";
 import { useToast } from "../context/ToastContext";
 import { PageHeader } from "../components/common/PageHeader";
 import { SearchFilterBar } from "../components/common/SearchFilterBar";
 import { Pagination } from "../components/common/Pagination";
 import { PermissionBadge, StatusBadge } from "../components/common/Badges";
 import { Button } from "../components/common/Button";
+import { DropdownMenu } from "../components/common/DropdownMenu";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 const PAGE_SIZE = 8;
@@ -18,29 +21,36 @@ const PAGE_SIZE = 8;
 export function SharedWithMe() {
   const toast = useToast();
   const [docs, setDocs] = useState([]);
+  const [blockedIds, setBlockedIds] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [permFilter, setPermFilter] = useState("ALL");
   const [page, setPage] = useState(1);
 
-  useEffect(() => {
-    let active = true;
-    documentService
-      .listSharedWithMe()
-      .then((list) => {
-        if (active) setDocs(list);
-      })
-      .catch((err) => {
-        if (active) setError(extractErrorMessage(err, "Failed to load shared documents."));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const [spamTarget, setSpamTarget] = useState(null);
+  const [reportUserTarget, setReportUserTarget] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const [list, blocked] = await Promise.all([
+        documentService.listSharedWithMe(),
+        spamService.listBlockedUsers(),
+      ]);
+      setDocs(list);
+      setBlockedIds(new Set(blocked.map((b) => b.blocked_user_id)));
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to load shared documents."));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -76,6 +86,54 @@ export function SharedWithMe() {
     } catch (err) {
       toast.error(extractErrorMessage(err, "Download denied by server."));
     }
+  };
+
+  const handleToggleBlock = async (owner) => {
+    if (!owner?.id) return;
+    const isBlocked = blockedIds.has(owner.id);
+    try {
+      if (isBlocked) {
+        await spamService.unblockUser(owner.id);
+        toast.success(`Unblocked ${owner.email || owner.name}.`);
+      } else {
+        await spamService.blockUser(owner.id);
+        toast.success(`Blocked future document shares from ${owner.email || owner.name}.`);
+      }
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Unable to update block setting."));
+    }
+  };
+
+  const buildMenuItems = (doc) => {
+    const owner = doc.owner;
+    const isBlocked = Boolean(owner?.id && blockedIds.has(owner.id));
+    return [
+      {
+        label: "Report as Spam",
+        icon: ShieldBan,
+        onClick: () => setSpamTarget(doc),
+      },
+      {
+        label: "Report User",
+        icon: Flag,
+        onClick: () =>
+          setReportUserTarget({
+            user: owner || { id: doc.owner_id, name: "Sender" },
+            documentId: doc.id,
+          }),
+      },
+      ...(owner?.id
+        ? [
+            {
+              label: isBlocked ? "Unblock User" : "Block User",
+              icon: isBlocked ? UserCheck : ShieldBan,
+              danger: !isBlocked,
+              onClick: () => handleToggleBlock(owner),
+            },
+          ]
+        : []),
+    ];
   };
 
   if (loading) return <LoadingSkeleton rows={5} />;
@@ -125,7 +183,7 @@ export function SharedWithMe() {
           description="When a colleague shares a document with VIEW or DOWNLOAD permission, it appears here."
         />
       ) : (
-        <div className="rounded-2xl border border-[#EBEBEB] bg-white overflow-hidden shadow-2xs">
+        <div className="rounded-2xl border border-[#EBEBEB] bg-white overflow-visible shadow-2xs">
           <div className="hidden md:block overflow-x-auto">
             <table className="min-w-full divide-y divide-[#EBEBEB] text-sm">
               <thead className="bg-[#FAFAFA] text-left text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
@@ -183,6 +241,7 @@ export function SharedWithMe() {
                             Download
                           </Button>
                         )}
+                        <DropdownMenu items={buildMenuItems(doc)} />
                       </div>
                     </td>
                   </tr>
@@ -198,7 +257,10 @@ export function SharedWithMe() {
                   <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717]">
                     {doc.original_filename}
                   </Link>
-                  <PermissionBadge permission={doc.permission} />
+                  <div className="flex items-center gap-1 shrink-0">
+                    <PermissionBadge permission={doc.permission} />
+                    <DropdownMenu items={buildMenuItems(doc)} />
+                  </div>
                 </div>
                 <p className="text-xs text-[#6B7280]">
                   Owner: {doc.owner?.name} ({doc.owner?.email})
@@ -237,6 +299,22 @@ export function SharedWithMe() {
           />
         </div>
       )}
+
+      <ReportSpamModal
+        open={Boolean(spamTarget)}
+        document={spamTarget}
+        onClose={() => setSpamTarget(null)}
+        onReported={(reportedDoc) => {
+          setDocs((prev) => prev.filter((d) => d.id !== reportedDoc.id));
+        }}
+      />
+
+      <ReportUserModal
+        open={Boolean(reportUserTarget)}
+        targetUser={reportUserTarget?.user}
+        documentId={reportUserTarget?.documentId}
+        onClose={() => setReportUserTarget(null)}
+      />
     </div>
   );
 }

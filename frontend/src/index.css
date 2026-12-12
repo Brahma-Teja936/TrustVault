@@ -17,6 +17,7 @@ html.dark body {
 
 /* Primary backgrounds & surfaces */
 html.dark .bg-\[\#F5F5F5\],
+html.dark .bg-\[\#F5F7FA\],
 html.dark .bg-\[\#F8F8F8\] {
   background-color: var(--tv-bg-main);
 }
@@ -26,8 +27,9 @@ html.dark .bg-white:not(.tv-keep-light) {
 }
 
 html.dark .bg-white\/80,
-html.dark .bg-white\/90 {
-  background-color: rgba(27, 31, 42, 0.88);
+html.dark .bg-white\/90,
+html.dark .bg-white\/95 {
+  background-color: rgba(27, 31, 42, 0.92);
 }
 
 html.dark .bg-\[\#FAFAFA\],
@@ -37,11 +39,13 @@ html.dark .bg-\[\#F7F7F7\],
 html.dark .bg-\[\#F3F4F6\],
 html.dark .bg-\[\#F3F3F3\],
 html.dark .bg-\[\#F2F2F2\],
-html.dark .bg-\[\#EFEFEF\] {
+html.dark .bg-\[\#EFEFEF\],
+html.dark .bg-\[\#EAF2FF\] {
   background-color: var(--tv-card-secondary);
 }
 
 html.dark .tv-global-header,
+html.dark .tv-header,
 html.dark .tv-sidebar {
   background-color: var(--tv-sidebar-bg);
 }

@@ -13,6 +13,12 @@ const AUTH_FLOW_API_PATHS = [
   "/api/auth/forgot-password/verify",
   "/api/auth/reset-password",
   "/api/auth/bootstrap-admin",
+  "/api/admin/auth/email",
+  "/api/admin/auth/email-verify",
+  "/api/admin/auth/password",
+  "/api/admin/auth/login",
+  "/api/admin/auth/security-questions/setup",
+  "/api/admin/auth/security-questions/verify",
 ];
 
 const PUBLIC_UI_ROUTES = new Set([
@@ -40,6 +46,7 @@ export function buildLoginRedirectUrl(currentPathname = "/", currentSearch = "")
 
 // Kept strictly in memory (never localStorage) and synchronized with server-side session
 let inMemoryCsrfToken = null;
+let csrfTokenPromise = null;
 let sessionRedirectInFlight = false;
 
 export function setCsrfToken(token) {
@@ -57,9 +64,18 @@ export const apiClient = axios.create({
 
 export async function ensureCsrfToken() {
   if (inMemoryCsrfToken) return inMemoryCsrfToken;
-  const resp = await apiClient.get("/api/auth/csrf-token");
-  inMemoryCsrfToken = resp.data?.csrf_token || null;
-  return inMemoryCsrfToken;
+  if (!csrfTokenPromise) {
+    csrfTokenPromise = apiClient
+      .get("/api/auth/csrf-token")
+      .then((resp) => {
+        inMemoryCsrfToken = resp.data?.csrf_token || null;
+        return inMemoryCsrfToken;
+      })
+      .finally(() => {
+        csrfTokenPromise = null;
+      });
+  }
+  return csrfTokenPromise;
 }
 
 apiClient.interceptors.request.use(async (config) => {

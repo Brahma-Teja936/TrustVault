@@ -17,11 +17,14 @@ def register_request_middleware(app):
         g.session_revoked_reason = None
 
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-            origin = request.headers.get("Origin")
+            origin = (request.headers.get("Origin") or "").rstrip("/")
             allowed_origin = (
                 current_app.config.get("FRONTEND_URL") or current_app.config.get("FRONTEND_ORIGIN") or ""
             ).rstrip("/")
-            if origin and allowed_origin and origin != allowed_origin:
+            allowed_origins = {allowed_origin} if allowed_origin else set()
+            if current_app.config.get("ENV") != "production":
+                allowed_origins.update({"http://localhost:5173", "http://127.0.0.1:5173"})
+            if origin and allowed_origins and origin not in allowed_origins:
                 return error_response("Cross-origin request rejected.", 403)
 
         user_id = session.get("user_id")
@@ -66,13 +69,26 @@ def login_required(fn):
 
 
 def admin_required(fn):
-    """Require an authenticated, active user with ADMIN role."""
+    """Require an authenticated, active user with ADMIN or super_admin role."""
 
     @wraps(fn)
     @login_required
     def wrapper(*args, **kwargs):
-        if g.current_user.get("role") != "ADMIN":
+        if g.current_user.get("role") not in ("ADMIN", "super_admin"):
             return error_response("Administrator privileges required.", 403)
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def super_admin_required(fn):
+    """Strictly require an authenticated, active user whose DB role is exactly 'super_admin'."""
+
+    @wraps(fn)
+    @login_required
+    def wrapper(*args, **kwargs):
+        if g.current_user.get("role") != "super_admin":
+            return error_response("Super Admin privileges required.", 403)
         return fn(*args, **kwargs)
 
     return wrapper

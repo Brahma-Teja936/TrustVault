@@ -324,3 +324,149 @@ test("Dashboard removes Sign Out button cleanly and adapts coloured cards/panels
   assert.match(tokensCss, /--tv-text-secondary:\s*#b0b8c5/i);
   assert.match(tokensCss, /--tv-text-muted:\s*#8993a3/i);
 });
+
+test("Spam management, SharedWithMe actions, Admin Spam & Reports, and My Documents search UI contracts", () => {
+  const sidebarJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "Sidebar.jsx"),
+    "utf8"
+  );
+  assert.match(sidebarJsx, /to:\s*"\/spam",\s*label:\s*"Spam"/);
+  assert.match(sidebarJsx, /to="\/admin\/spam-reports"/);
+  assert.match(sidebarJsx, /Spam &amp; Reports/);
+
+  const sharedWithMeJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "SharedWithMe.jsx"),
+    "utf8"
+  );
+  assert.match(sharedWithMeJsx, /<DropdownMenu/);
+  assert.match(sharedWithMeJsx, /Report as Spam/);
+  assert.match(sharedWithMeJsx, /Report User/);
+  assert.match(sharedWithMeJsx, /Block User/);
+
+  const spamJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Spam.jsx"),
+    "utf8"
+  );
+  assert.match(spamJsx, /Restore from Spam/);
+  assert.match(spamJsx, /Remove from Spam/);
+  assert.match(spamJsx, /Search spam/);
+
+  const adminSpamJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "AdminSpamReports.jsx"),
+    "utf8"
+  );
+  assert.match(adminSpamJsx, /Spam & Reports/);
+  assert.match(adminSpamJsx, /Mark as Reviewed/);
+  assert.match(adminSpamJsx, /Dismiss Report/);
+  assert.match(adminSpamJsx, /Suspend Account/);
+
+  const myDocsJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "MyDocuments.jsx"),
+    "utf8"
+  );
+  assert.match(myDocsJsx, /Search documents by name, type or keyword\.\.\./);
+  assert.match(myDocsJsx, /Word Documents/);
+  assert.match(myDocsJsx, /Excel Documents/);
+  assert.match(myDocsJsx, /Custom Date Range/);
+  assert.match(myDocsJsx, /File Size: Largest First/);
+  assert.match(myDocsJsx, /File Size: Smallest First/);
+  assert.match(myDocsJsx, /documentService\.searchMine/);
+});
+
+test("Mandatory 1 GB storage indicator sits below top-right avatar and Analytics Dashboard covers all 7 sections", () => {
+  const sidebarJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "Sidebar.jsx"),
+    "utf8"
+  );
+  assert.match(sidebarJsx, /Overview/);
+  assert.equal(/StorageIndicator|used \/ 1 GB/.test(sidebarJsx), false);
+
+  const headerJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "GlobalHeader.jsx"),
+    "utf8"
+  );
+  assert.match(headerJsx, /<StorageIndicator/);
+
+  const storageJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "StorageIndicator.jsx"),
+    "utf8"
+  );
+  assert.match(storageJsx, /1024 \* 1024 \* 1024/);
+  assert.match(storageJsx, /used \/ 1 GB/);
+  assert.match(storageJsx, /remaining/);
+  assert.match(storageJsx, /clampedPct >= 70/);
+  assert.match(storageJsx, /clampedPct >= 90/);
+  assert.match(storageJsx, /clampedPct >= 100/);
+
+  const dashJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Dashboard.jsx"),
+    "utf8"
+  );
+  assert.match(dashJsx, /Personal Overview/);
+  assert.match(dashJsx, /Document Analytics/);
+  assert.match(dashJsx, /Sharing Analytics/);
+  assert.match(dashJsx, /Document Activity Timeline/);
+  assert.match(dashJsx, /Storage Analytics \(1 GB Allocation\)/);
+  assert.match(dashJsx, /Security Overview/);
+  assert.match(dashJsx, /Spam & Deleted Documents Overview/);
+  assert.match(dashJsx, /ResponsiveContainer/);
+});
+
+test("Super Admin login button placement, multi-stage modal, 20 sidebar sections, and route guards", () => {
+  const loginJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "auth", "LoginPage.jsx"),
+    "utf8"
+  );
+  const featuresIdx = loginJsx.indexOf("PROJECT_FEATURES.map");
+  const btnIdx = loginJsx.indexOf("Super Admin Login");
+  const footerIdx = loginJsx.indexOf("Built for Privacy. Designed for Security.");
+  assert.ok(featuresIdx > 0 && btnIdx > featuresIdx && footerIdx > btnIdx, "Super Admin Login button must sit below features and above footer");
+  assert.match(loginJsx, /SuperAdminLoginModal/);
+
+  const modalJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "security", "SuperAdminLoginModal.jsx"),
+    "utf8"
+  );
+  assert.match(modalJsx, /superAdminService\.verifyEmail/);
+  assert.match(modalJsx, /superAdminService\.verifyPassword/);
+  assert.match(modalJsx, /superAdminService\.setupSecurityQuestions/);
+  assert.match(modalJsx, /superAdminService\.verifySecurityQuestions/);
+
+  const saLayoutJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "SuperAdminLayout.jsx"),
+    "utf8"
+  );
+  for (const grp of [
+    "OVERVIEW",
+    "USER MANAGEMENT",
+    "DOCUMENT MANAGEMENT",
+    "SECURITY & AUDIT",
+    "SYSTEM MANAGEMENT",
+    "ADMINISTRATION",
+  ]) {
+    assert.ok(saLayoutJsx.includes(grp), `Missing Super Admin sidebar group ${grp}`);
+  }
+  const routeMatches = Array.from(saLayoutJsx.matchAll(/to:\s*"(\/super-admin[^"]*)"/g)).map((m) => m[1]);
+  assert.equal(routeMatches.length, 20, "SuperAdminLayout must contain all 20 navigation sections");
+
+  const protectedJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "routes", "ProtectedRoute.jsx"),
+    "utf8"
+  );
+  assert.match(protectedJsx, /requireSuperAdmin/);
+  assert.match(protectedJsx, /user\.role !== "super_admin"/);
+
+  const appJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "App.jsx"),
+    "utf8"
+  );
+  for (const r of routeMatches) {
+    assert.ok(appJsx.includes(`path="${r}"`), `Missing Super Admin route ${r} in App.jsx`);
+  }
+
+  const settingsJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "superadmin", "SystemAdminSections.jsx"),
+    "utf8"
+  );
+  assert.equal(/Create.*Admin|Add.*Admin|Promote/i.test(settingsJsx), false, "Must never expose create/promote admin UI");
+});

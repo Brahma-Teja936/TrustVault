@@ -11,6 +11,7 @@ from app.services.document_service import (
     list_shared_with_user,
     permanently_delete_document,
     restore_deleted_document,
+    search_owner_documents,
     stream_document_response,
     upload_document,
 )
@@ -29,6 +30,7 @@ def upload():
     file_storage = request.files.get("file")
     description = request.form.get("description", "")
     max_size = int(current_app.config.get("MAX_UPLOAD_SIZE", 10 * 1024 * 1024))
+    quota_bytes = int(current_app.config.get("MAX_USER_STORAGE_BYTES", 1024 * 1024 * 1024))
     bucket_name = current_app.config.get("GRIDFS_BUCKET_NAME", "fs")
 
     doc, err, status_code = upload_document(
@@ -36,6 +38,7 @@ def upload():
         owner=g.current_user,
         file_storage=file_storage,
         max_size=max_size,
+        storage_quota_bytes=quota_bytes,
         description=description,
         bucket_name=bucket_name,
         request_id=getattr(g, "request_id", None),
@@ -58,8 +61,40 @@ def list_my_documents():
     db = get_db()
     if db is None:
         return error_response("Database unavailable.", 503)
-    docs = list_owner_documents(db, g.current_user["_id"])
-    return ok_response(data={"documents": docs}, documents=docs)
+
+    raw_page = request.args.get("page")
+    raw_limit = request.args.get("limit")
+    try:
+        page = int(raw_page) if raw_page is not None and raw_page != "" else None
+        limit = int(raw_limit) if raw_limit is not None and raw_limit != "" else None
+    except (TypeError, ValueError):
+        return error_response("Invalid pagination parameter.", 400)
+
+    payload, status_code, search_err = search_owner_documents(
+        db,
+        g.current_user["_id"],
+        query_text=request.args.get("q", ""),
+        file_type=request.args.get("file_type", "all"),
+        date_range=request.args.get("date_range", "all"),
+        start_date=request.args.get("start_date"),
+        end_date=request.args.get("end_date"),
+        sharing=request.args.get("sharing", "ALL"),
+        sort_by=request.args.get("sort", "newest"),
+        page=page,
+        limit=limit,
+    )
+    if search_err:
+        return error_response(search_err, status_code)
+
+    return ok_response(
+        data=payload,
+        documents=payload["documents"],
+        total=payload["total"],
+        page=payload["page"],
+        limit=payload["limit"],
+        total_pages=payload["total_pages"],
+        stats=payload["stats"],
+    )
 
 
 @documents_bp.get("/shared-with-me")

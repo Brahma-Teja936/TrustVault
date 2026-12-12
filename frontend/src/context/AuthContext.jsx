@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { authService } from "../services/authService";
 import {
+  DEFAULT_STORAGE_QUOTA,
+  STORAGE_UPDATED_EVENT,
+  dashboardService,
+} from "../services/dashboardService";
+import {
   NOTIFICATIONS_UPDATED_EVENT,
   notificationService,
 } from "../services/notificationService";
@@ -12,6 +17,18 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [storageQuota, setStorageQuota] = useState(DEFAULT_STORAGE_QUOTA);
+
+  const refreshStorage = useCallback(async () => {
+    try {
+      const data = await dashboardService.getStorage();
+      if (data && typeof data.used_bytes === "number") {
+        setStorageQuota(data);
+      }
+    } catch {
+      // Ignore transient storage refresh errors
+    }
+  }, []);
 
   const refreshUnreadCount = useCallback(async () => {
     try {
@@ -30,19 +47,24 @@ export function AuthProvider({ children }) {
       const nextUser = data?.user || null;
       setUser(nextUser);
       if (nextUser) {
-        refreshUnreadCount();
+        if (nextUser.role !== "super_admin") {
+          refreshUnreadCount();
+          refreshStorage();
+        }
       } else {
         setUnreadNotifications(0);
+        setStorageQuota(DEFAULT_STORAGE_QUOTA);
       }
       return nextUser;
     } catch {
       setUser(null);
       setUnreadNotifications(0);
+      setStorageQuota(DEFAULT_STORAGE_QUOTA);
       return null;
     } finally {
       setLoading(false);
     }
-  }, [refreshUnreadCount]);
+  }, [refreshUnreadCount, refreshStorage]);
 
   useEffect(() => {
     refreshUser();
@@ -57,14 +79,20 @@ export function AuthProvider({ children }) {
     const onSessionExpired = () => {
       setUser(null);
       setUnreadNotifications(0);
+      setStorageQuota(DEFAULT_STORAGE_QUOTA);
+    };
+    const onStorageUpdated = () => {
+      refreshStorage();
     };
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotifUpdated);
     window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    window.addEventListener(STORAGE_UPDATED_EVENT, onStorageUpdated);
     return () => {
       window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotifUpdated);
       window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+      window.removeEventListener(STORAGE_UPDATED_EVENT, onStorageUpdated);
     };
-  }, []);
+  }, [refreshStorage]);
 
   const login = async (email, password) => {
     const data = await authService.login({ email, password });
@@ -72,6 +100,7 @@ export function AuthProvider({ children }) {
     setUser(nextUser);
     if (nextUser) {
       refreshUnreadCount();
+      refreshStorage();
     }
     return data;
   };
@@ -93,6 +122,7 @@ export function AuthProvider({ children }) {
     } finally {
       setUser(null);
       setUnreadNotifications(0);
+      setStorageQuota(DEFAULT_STORAGE_QUOTA);
     }
   };
 
@@ -103,6 +133,8 @@ export function AuthProvider({ children }) {
         loading,
         unreadNotifications,
         refreshUnreadCount,
+        storageQuota,
+        refreshStorage,
         login,
         register,
         logout,

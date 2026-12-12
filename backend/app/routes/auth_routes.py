@@ -117,6 +117,18 @@ def login():
         )
         return error_response("Invalid email or password.", 401)
 
+    if auth_err == "super_admin_portal_required":
+        record_event(
+            db,
+            action="LOGIN_FAILURE",
+            outcome="DENIED",
+            actor_id=user["_id"],
+            actor_role=user.get("role"),
+            request_id=getattr(g, "request_id", None),
+            details={"reason": "super_admin_must_use_admin_portal"},
+        )
+        return error_response("Super Admin must sign in using the Super Admin Login portal.", 403)
+
     if auth_err == "account_disabled":
         record_event(
             db,

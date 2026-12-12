@@ -63,3 +63,30 @@ export const FormSelect = forwardRef(function FormSelect(
     </div>
   );
 });
+
+export const FormTextarea = forwardRef(function FormTextarea(
+  { label, id, error, helperText, className = "", ...props },
+  ref
+) {
+  return (
+    <div className="space-y-1.5">
+      {label && (
+        <label htmlFor={id} className="block text-[13px] font-medium text-[#171717]">
+          {label}
+        </label>
+      )}
+      <textarea
+        id={id}
+        ref={ref}
+        className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-[#171717] placeholder:text-[#9CA3AF] focus:outline-none focus:ring-2 transition-colors ${
+          error
+            ? "border-rose-300 focus:border-rose-500 focus:ring-rose-200"
+            : "border-[#E2E2E2] focus:border-[#171717] focus:ring-[#171717]/10"
+        } ${className}`}
+        {...props}
+      />
+      {error && <p className="text-xs text-rose-600">{error}</p>}
+      {!error && helperText && <p className="text-xs text-[#6B7280]">{helperText}</p>}
+    </div>
+  );
+});

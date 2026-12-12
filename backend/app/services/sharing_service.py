@@ -6,6 +6,7 @@ from app.models.share_model import serialize_share
 from app.services.audit_service import record_event
 from app.services.authorization_service import can_manage_document, can_revoke_share
 from app.services.notification_service import create_notification
+from app.services.spam_service import get_suppressed_spam_doc_ids, is_sender_blocked_by_recipient
 from app.utils.validators import parse_object_id, utc_now, validate_email
 
 ALLOWED_PERMISSIONS = frozenset({"VIEW", "DOWNLOAD"})
@@ -57,6 +58,8 @@ def share_document(
         return None, 400, "Cannot share with a disabled account."
     if recipient["_id"] == doc["owner_id"]:
         return None, 400, "You cannot share a document with yourself."
+    if is_sender_blocked_by_recipient(db, recipient_id=recipient["_id"], sender_id=actor["_id"]):
+        return None, 403, "Recipient is not accepting document shares from your account."
 
     now = utc_now()
     existing_active = db.shares.find_one(
@@ -211,7 +214,9 @@ def list_shares_sent(db, *, owner: dict) -> list[dict]:
 
 
 def list_shares_received(db, *, recipient: dict) -> list[dict]:
+    suppressed_doc_ids = get_suppressed_spam_doc_ids(db, recipient["_id"])
     shares = list(db.shares.find({"recipient_id": recipient["_id"], "status": "ACTIVE"}).sort("created_at", -1))
+    shares = [s for s in shares if s["document_id"] not in suppressed_doc_ids]
     if not shares:
         return []
     doc_ids = list({s["document_id"] for s in shares})

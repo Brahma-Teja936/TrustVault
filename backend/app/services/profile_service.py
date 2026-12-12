@@ -55,7 +55,7 @@ def update_profile(
         updates["full_name"] = clean_name
         updates["name"] = clean_name
 
-    for field, max_len in (("phone", 30), ("country", 80), ("state", 80)):
+    for field, max_len in (("phone", 30), ("country", 80), ("state", 80), ("bio", 300)):
         if field in payload:
             val = payload[field]
             if not isinstance(val, str):

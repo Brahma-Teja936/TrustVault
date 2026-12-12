@@ -6,8 +6,15 @@ def ensure_indexes(db):
     if db is None:
         return
 
-    # users: unique email
+    # users: unique email + strict single super_admin uniqueness
     db.users.create_index([("email", ASCENDING)], unique=True, name="uq_users_email")
+    if _supports_partial_filter(db):
+        db.users.create_index(
+            [("role", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"role": "super_admin"},
+            name="uq_single_super_admin",
+        )
 
     # documents: owner listing + GridFS file_id uniqueness
     db.documents.create_index(
@@ -73,6 +80,59 @@ def ensure_indexes(db):
     db.account_recovery_sessions.create_index(
         [("expires_at", ASCENDING)],
         name="idx_recovery_sessions_expires_at",
+    )
+
+    # spam_items: recipient-specific spam classification & suppression
+    db.spam_items.create_index(
+        [("user_id", ASCENDING), ("document_id", ASCENDING)],
+        unique=True,
+        name="uq_spam_user_document",
+    )
+    db.spam_items.create_index(
+        [("user_id", ASCENDING), ("status", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_spam_user_status_created",
+    )
+
+    # user_reports: prevent duplicate pending reports & speed admin review queries
+    db.user_reports.create_index(
+        [("reporter_id", ASCENDING), ("reported_user_id", ASCENDING), ("status", ASCENDING)],
+        name="idx_reports_reporter_target_status",
+    )
+    db.user_reports.create_index(
+        [("status", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_reports_status_created",
+    )
+    db.user_reports.create_index(
+        [("reported_user_id", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_reports_target_created",
+    )
+
+    # blocked_users: optional recipient -> sender share blocking
+    db.blocked_users.create_index(
+        [("blocker_id", ASCENDING), ("blocked_user_id", ASCENDING)],
+        unique=True,
+        name="uq_blocked_users_pair",
+    )
+
+    # super_admin_auth_sessions: rotating single-use challenge tokens
+    db.super_admin_auth_sessions.create_index(
+        [("token_hash", ASCENDING)],
+        unique=True,
+        name="uq_sa_auth_token_hash",
+    )
+    db.super_admin_auth_sessions.create_index(
+        [("user_id", ASCENDING), ("expires_at", ASCENDING)],
+        name="idx_sa_auth_user_exp",
+    )
+
+    # security_incidents & user_status_history
+    db.security_incidents.create_index(
+        [("status", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_incidents_status_created",
+    )
+    db.user_status_history.create_index(
+        [("user_id", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_user_status_history",
     )
 
 

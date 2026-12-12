@@ -1,8 +1,12 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+_BACKEND_ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(_PROJECT_ROOT / ".env")
+load_dotenv(_BACKEND_ROOT / ".env", override=False)
 
 
 class Config:
@@ -50,8 +54,11 @@ class Config:
     MAX_CONTENT_LENGTH = MAX_UPLOAD_SIZE + (1024 * 1024)
     GRIDFS_BUCKET_NAME = "fs"
 
-    # Admin bootstrap & audit checkpoint signing
+    # Admin bootstrap, single Super Admin provisioning & audit checkpoint signing
     ADMIN_BOOTSTRAP_SECRET = os.getenv("ADMIN_BOOTSTRAP_SECRET", "")
+    SUPER_ADMIN_NAME = os.getenv("SUPER_ADMIN_NAME", "TrustVault Super Admin")
+    SUPER_ADMIN_EMAIL = os.getenv("SUPER_ADMIN_EMAIL", "")
+    SUPER_ADMIN_PASSWORD = os.getenv("SUPER_ADMIN_PASSWORD", "")
     BCRYPT_LOG_ROUNDS = int(os.getenv("BCRYPT_LOG_ROUNDS", "12"))
     AUDIT_SIGNING_KEY_REFERENCE = os.getenv("AUDIT_SIGNING_KEY_REFERENCE", "local-env-ed25519-v1")
     AUDIT_SIGNING_PRIVATE_KEY = os.getenv("AUDIT_SIGNING_PRIVATE_KEY", "")
@@ -72,6 +79,8 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = True
     RATELIMIT_ENABLED = False
     ADMIN_BOOTSTRAP_SECRET = "test-bootstrap-secret-at-least-32-chars"
+    SUPER_ADMIN_EMAIL = ""
+    SUPER_ADMIN_PASSWORD = ""
     AUDIT_SIGNING_KEY_REFERENCE = "test-ed25519-v1"
     AUDIT_SIGNING_PRIVATE_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
     AUDIT_CHECKPOINT_INTERVAL = 5

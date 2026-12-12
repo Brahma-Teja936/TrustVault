@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Download, Eye, Lock, Share2, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Eye, Flag, Lock, Share2, ShieldAlert, ShieldBan, Trash2 } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { sharingService } from "../services/sharingService";
 import { useToast } from "../context/ToastContext";
@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
 import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
+import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 export function DocumentDetails() {
@@ -28,6 +29,8 @@ export function DocumentDetails() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [reportSpamOpen, setReportSpamOpen] = useState(false);
+  const [reportUserOpen, setReportUserOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -177,6 +180,22 @@ export function DocumentDetails() {
               View Only
             </span>
           )}
+          {!isOwner && (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setReportSpamOpen(true)}>
+                <ShieldBan className="w-3.5 h-3.5" />
+                Report as Spam
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setReportUserOpen(true)}
+              >
+                <Flag className="w-3.5 h-3.5" />
+                Report User
+              </Button>
+            </>
+          )}
           {isOwner && (
             <>
               <Button variant="soft" onClick={() => setShareModalOpen(true)}>
@@ -211,9 +230,26 @@ export function DocumentDetails() {
             <dd className="font-medium text-[#171717] mt-0.5">{formatDateTime(doc.created_at)}</dd>
           </div>
           <div>
-            <dt className="text-xs text-[#737373]">Owner</dt>
-            <dd className="font-medium text-[#171717] mt-0.5">
-              {isOwner ? "You (Owner)" : `Owner ID ${doc.owner_id}`}
+            <dt className="text-xs text-[#737373]">Owner / Sender</dt>
+            <dd className="font-medium text-[#171717] mt-0.5 flex flex-wrap items-center gap-2">
+              {isOwner ? (
+                "You (Owner)"
+              ) : (
+                <>
+                  <span>
+                    {doc.owner?.name || `Owner ID ${doc.owner_id}`}
+                    {doc.owner?.email ? ` (${doc.owner.email})` : ""}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReportUserOpen(true)}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:underline cursor-pointer"
+                  >
+                    <Flag className="w-3 h-3" />
+                    Report User
+                  </button>
+                </>
+              )}
             </dd>
           </div>
           <div>
@@ -279,6 +315,20 @@ export function DocumentDetails() {
             // ignore refresh failure
           }
         }}
+      />
+
+      <ReportSpamModal
+        open={reportSpamOpen}
+        document={doc}
+        onClose={() => setReportSpamOpen(false)}
+        onReported={() => navigate("/spam", { replace: true })}
+      />
+
+      <ReportUserModal
+        open={reportUserOpen}
+        targetUser={doc?.owner || { id: doc?.owner_id, name: "Sender" }}
+        documentId={doc?.id}
+        onClose={() => setReportUserOpen(false)}
       />
     </div>
   );
