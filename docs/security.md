@@ -4,9 +4,10 @@
 - **Password Hashing**: `bcrypt` (`BCRYPT_LOG_ROUNDS=12` in production) with constant-time dummy verification when emails are missing.
 - **Server-Side Sessions**: `Flask-Session` (`mongodb` backend in production) with `HttpOnly`, `Secure` (production), `SameSite=None` (cross-origin Vercel + Render HTTPS) or `Lax` (local).
 - **Session Fixation Mitigation**: `session.clear()` + `session_interface.regenerate(session)` on every successful login.
-- **Immediate Disabled-User Invalidation**: `@app.before_request` re-queries `db.users` on every request; if `is_active` is `False`, the session is cleared immediately (`403`).
-- **CSRF & Origin Guard**: `Flask-WTF` validates session-bound `X-CSRFToken`; middleware rejects any mutating request whose `Origin` header does not match `FRONTEND_URL`.
-- **Brute-Force Protection**: `Flask-Limiter` rate-limits `/api/auth/login` (`5/min`) and `/api/auth/register` (`10/min`).
+- **Immediate Disabled-User & `session_version` Invalidation**: `@app.before_request` re-queries `db.users` on every request; if `is_active` is `False` or `session_version` does not match, the session is cleared immediately (`403`/`401`).
+- **CSRF & Origin Guard**: `Flask-WTF` validates session-bound `X-CSRFToken`; middleware rejects any mutating request whose `Origin` header does not match normalized `FRONTEND_URL`.
+- **Brute-Force & Account-Level Verification Lockout**: `Flask-Limiter` rate-limits auth/account routes, while MongoDB atomic `$inc` counters enforce 3-strike / 15-minute account-level lockouts on Change Password & Manage Security Questions verification endpoints as well as Forgot Password recovery.
+- **Account Deletion Policy Enforcement**: Self-service deletion requires both security answers (via a single-use `ACCOUNT_DELETION` challenge) whenever v2 security questions are configured, current password only when unconfigured, and fails safely (`409`) if legacy/incomplete configs exist.
 
 ## 2. GridFS Document Storage Security
 - **Private by Default**: Every uploaded document belongs solely to `owner_id` and is stored in MongoDB GridFS (`fs.files`, `fs.chunks`)—never exposed via public URLs or local Render disk.

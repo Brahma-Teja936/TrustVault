@@ -33,7 +33,7 @@ def load_private_key(raw_value: str | None) -> Ed25519PrivateKey | None:
 
 
 def load_public_key(raw_value: str | None, private_key: Ed25519PrivateKey | None = None) -> Ed25519PublicKey | None:
-    if raw_value and isinstance(raw_value, str):
+    if raw_value and isinstance(raw_value, str) and raw_value.strip():
         cleaned = raw_value.strip()
         if cleaned.startswith("-----BEGIN"):
             key = serialization.load_pem_public_key(cleaned.encode("utf-8"))
@@ -44,6 +44,45 @@ def load_public_key(raw_value: str | None, private_key: Ed25519PrivateKey | None
     if private_key is not None:
         return private_key.public_key()
     return None
+
+
+def validate_signing_keypair(priv_raw: str | None, pub_raw: str | None) -> tuple[bool, str | None]:
+    """
+    Validate Ed25519 signing/verification keys at application startup.
+    Returns (valid, error_message). Never auto-generates production keys.
+    """
+    has_priv = bool(isinstance(priv_raw, str) and priv_raw.strip())
+    has_pub = bool(isinstance(pub_raw, str) and pub_raw.strip())
+    if not has_priv and not has_pub:
+        return True, None
+
+    priv_key = None
+    pub_key = None
+    if has_priv:
+        try:
+            priv_key = load_private_key(priv_raw)
+        except Exception as exc:
+            return False, f"Invalid AUDIT_SIGNING_PRIVATE_KEY: {exc}"
+
+    if has_pub:
+        try:
+            pub_key = load_public_key(pub_raw, private_key=None)
+        except Exception as exc:
+            return False, f"Invalid AUDIT_SIGNING_PUBLIC_KEY: {exc}"
+
+    if priv_key is not None and pub_key is not None:
+        derived_raw = priv_key.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        configured_raw = pub_key.public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        if derived_raw != configured_raw:
+            return False, "AUDIT_SIGNING_PRIVATE_KEY does not match AUDIT_SIGNING_PUBLIC_KEY."
+
+    return True, None
 
 
 def checkpoint_signing_message(sequence_number: int, chain_head_hash: str, signed_at: str, signing_key_id: str) -> bytes:

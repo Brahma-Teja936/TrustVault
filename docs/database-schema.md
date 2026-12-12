@@ -9,7 +9,12 @@
 - `profile_image_id`: ObjectId | null
 - `role`: `"USER"` | `"ADMIN"`
 - `is_active`: boolean
-- `created_at`, `updated_at`, `last_login`: UTC datetimes
+- `session_version`: integer (incremented on password change/reset and account deletion to invalidate all active sessions)
+- `security_questions`: `{ version: 2, predefined_id, predefined_question, predefined_answer_hash, custom_question, custom_answer_hash, configured_at, updated_at }` | null
+- `verification_failed_attempts`: integer; `verification_locked_until`: UTC datetime | null (atomic 3-strike / 15-min account verification lockout)
+- `recovery_failed_attempts`: integer; `recovery_locked_until`: UTC datetime | null; `recovery_challenge_*` / `recovery_reset_token_*` (single-use forgot-password challenge/token hashes)
+- `account_deletion_challenge_hash`, `account_deletion_challenge_expires_at`, `account_deletion_challenge_purpose` (single-use operation-bound deletion challenge)
+- `created_at`, `updated_at`, `last_login`, `deleted_at`: UTC datetimes / null
 
 ## 2. `documents`
 - `_id`: ObjectId
@@ -50,5 +55,12 @@
 ## 6. `notifications`
 - `_id`, `recipient_id`, `type`, `message`, `related_document_id`, `is_read`, `created_at` (indexed by `(recipient_id, created_at)`).
 
-## 7. GridFS (`fs.files` & `fs.chunks`) & `sessions`
+## 7. `favourites`
+- `_id`: ObjectId
+- `user_id`: ObjectId (`users._id`)
+- `document_id`: ObjectId (`documents._id`)
+- `created_at`: UTC datetime
+- Index: unique `(user_id, document_id)` (`uq_user_doc_favourite`).
+
+## 8. GridFS (`fs.files` & `fs.chunks`) & `sessions`
 - Managed automatically by PyMongo `GridFSBucket(db, bucket_name="fs")` and `Flask-Session`.

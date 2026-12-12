@@ -42,7 +42,13 @@ export function Settings() {
   const [activeTab, setActiveTab] = useState("basic");
   const [photoUrl, setPhotoUrl] = useState("");
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteChallenge, setDeleteChallenge] = useState(null);
+  const [deleteBlockError, setDeleteBlockError] = useState("");
+  const [loadingDeleteChallenge, setLoadingDeleteChallenge] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [deletePredefinedAnswer, setDeletePredefinedAnswer] = useState("");
+  const [deleteCustomAnswer, setDeleteCustomAnswer] = useState("");
+  const [deleteConfirmed, setDeleteConfirmed] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [notifPrefs, setNotifPrefs] = useState({
     emailAlerts: true,
@@ -275,36 +281,106 @@ export function Settings() {
               <Button
                 type="button"
                 variant="dangerSoft"
-                onClick={() => {
+                disabled={loadingDeleteChallenge}
+                onClick={async () => {
                   setDeletePassword("");
-                  setDeleteModalOpen(true);
+                  setDeletePredefinedAnswer("");
+                  setDeleteCustomAnswer("");
+                  setDeleteConfirmed(false);
+                  setDeleteBlockError("");
+                  setDeleteChallenge(null);
+                  setLoadingDeleteChallenge(true);
+                  try {
+                    const data = await profileService.initiateDeleteChallenge();
+                    setDeleteChallenge(data);
+                    setDeleteModalOpen(true);
+                  } catch (err) {
+                    const msg = extractErrorMessage(
+                      err,
+                      "Account deletion verification is currently unavailable."
+                    );
+                    setDeleteBlockError(msg);
+                    toast.error(msg);
+                  } finally {
+                    setLoadingDeleteChallenge(false);
+                  }
                 }}
               >
-                Delete Account
+                {loadingDeleteChallenge ? "Preparing..." : "Delete Account"}
               </Button>
             </div>
+            {deleteBlockError && (
+              <div className="mt-3 rounded-[10px] border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]">
+                {deleteBlockError}
+              </div>
+            )}
           </div>
 
           <Modal
             open={deleteModalOpen}
             title="Confirm Account Deletion"
-            onClose={() => !deletingAccount && setDeleteModalOpen(false)}
+            onClose={async () => {
+              if (deletingAccount) return;
+              try {
+                await profileService.cancelDeleteChallenge();
+              } catch {
+                // ignore cancellation network errors on close
+              }
+              setDeletePassword("");
+              setDeletePredefinedAnswer("");
+              setDeleteCustomAnswer("");
+              setDeleteConfirmed(false);
+              setDeleteChallenge(null);
+              setDeleteModalOpen(false);
+            }}
           >
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!deletePassword) {
+                if (!deleteConfirmed) {
+                  toast.error("Please confirm permanent account deletion.");
+                  return;
+                }
+                const method = deleteChallenge?.verification_method;
+                if (method === "security_questions") {
+                  if (!deletePredefinedAnswer.trim() || !deleteCustomAnswer.trim()) {
+                    toast.error("Please answer both security questions to confirm.");
+                    return;
+                  }
+                } else if (!deletePassword) {
                   toast.error("Please enter your current password to confirm.");
                   return;
                 }
                 setDeletingAccount(true);
                 try {
-                  await profileService.deleteAccount(deletePassword);
+                  const payload =
+                    method === "security_questions"
+                      ? {
+                          challenge_id: deleteChallenge?.challenge_id,
+                          predefined_answer: deletePredefinedAnswer,
+                          custom_answer: deleteCustomAnswer,
+                          confirm_deletion: true,
+                        }
+                      : {
+                          challenge_id: deleteChallenge?.challenge_id,
+                          password: deletePassword,
+                          confirm_deletion: true,
+                        };
+                  await profileService.deleteAccount(payload);
                   updateUser(null);
                   toast.success("Account deleted and session invalidated.");
                   navigate("/login", { replace: true });
                 } catch (err) {
-                  toast.error(extractErrorMessage(err, "Failed to delete account."));
+                  const msg = extractErrorMessage(err, "Failed to delete account.");
+                  toast.error(msg);
+                  if (err?.response?.status === 403 || err?.response?.status === 409) {
+                    try {
+                      const refreshed = await profileService.initiateDeleteChallenge();
+                      setDeleteChallenge(refreshed);
+                    } catch {
+                      setDeleteModalOpen(false);
+                    }
+                  }
                 } finally {
                   setDeletingAccount(false);
                 }
@@ -314,25 +390,87 @@ export function Settings() {
               <p className="text-xs text-[#525252] leading-relaxed">
                 This action is permanent. All owned files will be removed from private storage, active shares will be revoked immediately, and you will no longer be able to sign in.
               </p>
-              <FormInput
-                id="delete-account-password"
-                label="Confirm current password"
-                type="password"
-                autoComplete="current-password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Enter your password"
-              />
+              {deleteChallenge?.verification_method === "security_questions" ? (
+                <div className="space-y-3">
+                  <FormInput
+                    id="delete-account-predefined-answer"
+                    label={
+                      deleteChallenge?.questions?.predefined_question ||
+                      "Predefined security question"
+                    }
+                    type="password"
+                    autoComplete="off"
+                    value={deletePredefinedAnswer}
+                    onChange={(e) => setDeletePredefinedAnswer(e.target.value)}
+                    placeholder="Enter your answer"
+                  />
+                  <FormInput
+                    id="delete-account-custom-answer"
+                    label={
+                      deleteChallenge?.questions?.custom_question ||
+                      "Custom security question"
+                    }
+                    type="password"
+                    autoComplete="off"
+                    value={deleteCustomAnswer}
+                    onChange={(e) => setDeleteCustomAnswer(e.target.value)}
+                    placeholder="Enter your custom answer"
+                  />
+                </div>
+              ) : (
+                <FormInput
+                  id="delete-account-password"
+                  label="Confirm current password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(e) => setDeletePassword(e.target.value)}
+                  placeholder="Enter your password"
+                />
+              )}
+              <label className="flex items-start gap-2.5 text-xs text-[#525252] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={deleteConfirmed}
+                  onChange={(e) => setDeleteConfirmed(e.target.checked)}
+                  className="mt-0.5 rounded border-[#D4D4D4]"
+                />
+                <span>
+                  I permanently confirm deletion of my TrustVault account and owned files.
+                </span>
+              </label>
               <div className="flex justify-end gap-2.5 pt-2">
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => setDeleteModalOpen(false)}
+                  onClick={async () => {
+                    try {
+                      await profileService.cancelDeleteChallenge();
+                    } catch {
+                      // ignore cancellation errors
+                    }
+                    setDeletePassword("");
+                    setDeletePredefinedAnswer("");
+                    setDeleteCustomAnswer("");
+                    setDeleteConfirmed(false);
+                    setDeleteChallenge(null);
+                    setDeleteModalOpen(false);
+                  }}
                   disabled={deletingAccount}
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="dangerSoft" disabled={deletingAccount || !deletePassword}>
+                <Button
+                  type="submit"
+                  variant="dangerSoft"
+                  disabled={
+                    deletingAccount ||
+                    !deleteConfirmed ||
+                    (deleteChallenge?.verification_method === "security_questions"
+                      ? !deletePredefinedAnswer.trim() || !deleteCustomAnswer.trim()
+                      : !deletePassword)
+                  }
+                >
                   {deletingAccount ? "Deleting..." : "Delete Account"}
                 </Button>
               </div>

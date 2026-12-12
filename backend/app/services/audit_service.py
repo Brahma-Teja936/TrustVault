@@ -130,8 +130,14 @@ def _get_signing_config():
     except RuntimeError:
         return None, None, "local-env-ed25519-v1", 0
 
-    priv_key = load_private_key(priv_raw)
-    pub_key = load_public_key(pub_raw, private_key=priv_key)
+    try:
+        priv_key = load_private_key(priv_raw)
+    except Exception:
+        priv_key = None
+    try:
+        pub_key = load_public_key(pub_raw, private_key=priv_key)
+    except Exception:
+        pub_key = None
     return priv_key, pub_key, key_id, interval
 
 
@@ -343,7 +349,7 @@ def verify_audit_chain(db) -> dict:
             if not verify_checkpoint_signature(pub_key, cp):
                 errors.append(f"Invalid checkpoint signature at sequence {cp_seq}.")
                 cp_ok = False
-        if cp_ok:
+        if pub_key is not None and cp_ok:
             checkpoints_verified += 1
 
     head_hash = (

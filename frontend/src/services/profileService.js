@@ -48,8 +48,22 @@ export const profileService = {
     return updatedUser;
   },
 
-  async deleteAccount(password) {
-    const resp = await apiClient.post("/api/users/account/delete", { password });
+  async initiateDeleteChallenge() {
+    const resp = await apiClient.post("/api/users/account/delete/challenge");
+    return resp.data;
+  },
+
+  async cancelDeleteChallenge() {
+    const resp = await apiClient.post("/api/users/account/delete/cancel");
+    return resp.data;
+  },
+
+  async deleteAccount(payloadOrPassword) {
+    const payload =
+      typeof payloadOrPassword === "string"
+        ? { password: payloadOrPassword, confirm_deletion: true }
+        : { ...(payloadOrPassword || {}), confirm_deletion: true };
+    const resp = await apiClient.post("/api/users/account/delete", payload);
     setCsrfToken(null);
     return resp.data;
   },

@@ -304,6 +304,9 @@ def verify_manage_security_questions_route():
         current_password=data.get("current_password"),
         predefined_answer_raw=data.get("predefined_answer"),
         custom_answer_raw=data.get("custom_answer"),
+        db=get_db(),
+        operation="verify_manage_security_questions",
+        request_id=getattr(g, "request_id", None),
     )
     if not ok:
         session.pop("sq_manage_verified_at", None)
@@ -345,6 +348,9 @@ def update_security_questions_route():
                 current_password=data.get("current_password"),
                 predefined_answer_raw=data.get("existing_predefined_answer"),
                 custom_answer_raw=data.get("existing_custom_answer"),
+                db=db,
+                operation="verify_manage_security_questions_inline",
+                request_id=getattr(g, "request_id", None),
             )
             if not ok:
                 return error_response(v_err, v_code)
@@ -383,6 +389,8 @@ def verify_change_password_step1_route():
     ok, status_code, v_err = verify_current_password_for_change(
         g.current_user,
         current_password=data.get("current_password"),
+        db=get_db(),
+        request_id=getattr(g, "request_id", None),
     )
     if not ok:
         return error_response(v_err, status_code)
@@ -390,6 +398,7 @@ def verify_change_password_step1_route():
 
 
 @auth_bp.post("/change-password/verify-answers")
+@auth_bp.post("/verify-answers")
 @login_required
 @limiter.limit("10 per minute")
 def verify_change_password_step2_route():
@@ -401,6 +410,8 @@ def verify_change_password_step2_route():
         g.current_user,
         predefined_answer_raw=data.get("predefined_answer"),
         custom_answer_raw=data.get("custom_answer"),
+        db=get_db(),
+        request_id=getattr(g, "request_id", None),
     )
     if not ok:
         return error_response(v_err, status_code)

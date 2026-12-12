@@ -148,3 +148,24 @@ test("Profile Security renders PasswordManagementSection before SecurityQuestion
   assert.match(modalJsx, /Discard Recovery/);
   assert.match(modalJsx, /cancelForgotPasswordRecovery/);
 });
+
+test("Obsolete ChangePasswordPanel.jsx is removed (L-01) and Settings delete uses challenge flow (H-03)", () => {
+  const obsoletePath = path.join(
+    rootDir,
+    "frontend",
+    "src",
+    "components",
+    "security",
+    "ChangePasswordPanel.jsx"
+  );
+  assert.equal(fs.existsSync(obsoletePath), false);
+
+  const settingsJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Settings.jsx"),
+    "utf8"
+  );
+  assert.match(settingsJsx, /initiateDeleteChallenge/);
+  assert.match(settingsJsx, /cancelDeleteChallenge/);
+  assert.match(settingsJsx, /verification_method === "security_questions"/);
+  assert.match(settingsJsx, /confirm_deletion:\s*true/);
+});

@@ -15,8 +15,10 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `GET /api/auth/security-questions/predefined` — Returns the fixed list of 10 predefined security questions.
 - `GET /api/auth/security-questions/status` — Returns sanitized configuration & legacy-migration status (`never` answer hashes).
 - `POST /api/auth/security-questions/setup` — Configures 1 predefined question (`q1`–`q10`) + 1 custom question with bcrypt-hashed answers.
-- `POST /api/auth/security-questions/verify-manage` — Verifies current password + both existing answers before unlocking updates.
+- `POST /api/auth/security-questions/verify-manage` — Verifies current password + both existing answers before unlocking updates (subject to 3-strike / 15-minute account-level verification lockout).
 - `PUT /api/auth/security-questions` (alias `POST /api/auth/security-questions/update`) — Updates predefined/custom security questions and hashes.
+- `POST /api/auth/change-password/verify-password` — Step 1 verification of current password (subject to 3-strike / 15-minute account-level verification lockout).
+- `POST /api/auth/change-password/verify-answers` (alias `POST /api/auth/verify-answers`) — Step 2 verification of both configured security answers (subject to 3-strike / 15-minute account-level verification lockout).
 - `POST /api/auth/change-password` — Verifies current password + both security answers, updates password, and invalidates all active sessions (`session_version`).
 - `POST /api/auth/forgot-password` — Identifies eligible accounts without leaking unknown emails and returns configured question prompts (enforcing active 15-min lockout).
 - `POST /api/auth/forgot-password/verify` — Verifies both answers (max 3 consecutive failures -> 15-min lockout) and issues a single-use reset token.
@@ -61,6 +63,9 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `GET /api/users/profile` — Current user's profile.
 - `PATCH /api/users/profile` — Updates `{ full_name, phone, country, state }`. Protected fields (`role`, `is_active`) return `403`.
 - `GET /api/users/search?email=...` — Active colleague lookup (`>= 3` chars).
+- `GET|POST /api/users/account/delete/challenge` — Issues a single-use short-lived `ACCOUNT_DELETION` challenge and server-determined `verification_method` (`"security_questions"` + question prompts when configured, `"password"` when unconfigured, or `409` block if legacy/incomplete SQ needs recovery).
+- `POST /api/users/account/delete/cancel` — Clears/invalidates any pending `ACCOUNT_DELETION` challenge for the authenticated user.
+- `POST /api/users/account/delete` (alias `DELETE /api/users/account`) — Body: `{ challenge_id?, confirm_deletion: true, predefined_answer?, custom_answer?, password? }`. Enforces DB-determined verification policy, atomically consumes single-use challenge, deactivates user + bumps `session_version`, revokes active shares, purges owned GridFS binaries, clears current session, and preserves immutable `audit_logs` with `ACCOUNT_DELETED`.
 - `GET /api/notifications` — Current user's persisted notifications + `unread_count`.
 - `PATCH /api/notifications/<notification_id>/read` — Marks own notification as read (`404` on IDOR).
 - `PATCH /api/notifications/<notification_id>/unread` — Marks own notification as unread (`404` on IDOR).

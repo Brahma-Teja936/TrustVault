@@ -10,6 +10,7 @@ from .extensions import talisman
 from .middleware.authentication import register_request_middleware
 from .middleware.error_handler import register_error_handlers
 from .middleware.security_headers import configure_security_headers
+from .services.checkpoint_service import validate_signing_keypair
 from .routes.admin_routes import admin_bp
 from .routes.audit_routes import audit_bp
 from .routes.auth_routes import auth_bp
@@ -33,6 +34,13 @@ def create_app(config_class=Config, mongo_client_override=None):
             raise RuntimeError("SECRET_KEY environment variable must be set in production.")
         app.config["SECRET_KEY"] = secrets.token_hex(32)
         app.logger.warning("SECRET_KEY not set; generated ephemeral key for development.")
+
+    keys_ok, key_err = validate_signing_keypair(
+        app.config.get("AUDIT_SIGNING_PRIVATE_KEY"),
+        app.config.get("AUDIT_SIGNING_PUBLIC_KEY"),
+    )
+    if not keys_ok:
+        raise RuntimeError(key_err)
 
     if app.config.get("SESSION_TYPE") == "cachelib" and not app.config.get("SESSION_CACHELIB"):
         if app.config.get("TESTING"):

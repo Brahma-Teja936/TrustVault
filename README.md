@@ -6,7 +6,7 @@ TrustVault is a security-first document-sharing platform built with a **Flask 3 
 
 ## Core Features
 
-- **Server-Side Session Authentication & Recovery**: `bcrypt` password hashing, `HttpOnly` / `SameSite` / `Secure` (prod) server-side sessions in MongoDB, session ID regeneration on login, `session_version` invalidation across all browsers on password change/reset, CSRF protection (`X-CSRFToken` + `Origin` validation), brute-force rate limiting, 2-factor security-question customization (1 predefined from 10 + 1 custom user-defined question with bcrypt-hashed answers), and a 3-attempt / 15-minute backend-enforced recovery lockout (zero email OTP).
+- **Server-Side Session Authentication & Recovery**: `bcrypt` password hashing, `HttpOnly` / `SameSite` / `Secure` (prod) server-side sessions in MongoDB, session ID regeneration on login, `session_version` invalidation across all browsers on password change/reset or account deletion, CSRF protection (`X-CSRFToken` + `Origin` validation), brute-force rate limiting, 2-factor security-question customization (1 predefined from 10 + 1 custom user-defined question with bcrypt-hashed answers), a 3-attempt / 15-minute backend-enforced account-level verification lockout across Change Password / Manage Security Questions / Forgot Password, and security-question-enforced self-service account deletion with single-use operation-bound challenges.
 - **Private MongoDB GridFS Storage**: Uploaded files are validated by extension allowlist (`.pdf`, `.doc`, `.docx`, `.txt`, `.png`, `.jpg`, `.jpeg`), MIME type, magic-byte/ZIP signature, and bounded size (`MAX_CONTENT_LENGTH`, default 10 MB), checksummed with SHA-256, stored privately in GridFS (`fs.files` + `fs.chunks`), and streamed exclusively through Flask.
 - **Centralized Authorization Engine**: `can_view_document`, `can_download_document`, `can_manage_document`, `can_manage_deleted_document`, `can_revoke_share`, and `can_view_audit_logs` evaluate live MongoDB permissions on every request (zero cross-request caching).
 - **Multi-User Sharing & Immediate Revocation**: Supports single and simultaneous multi-user sharing (`POST /api/documents/:id/share/bulk`), per-recipient `VIEW` / `DOWNLOAD` permissions, and single or bulk revocation (`DELETE /api/shares/:id`, `POST /api/shares/:id/revoke`, `POST /api/documents/:id/shares/bulk-revoke`). Revoked users receive `404` immediately on all endpoints and mid-stream chunk checks halt further delivery.
@@ -34,7 +34,7 @@ trustvault/
 │   │   ├── services/          # auth, security_question, document, gridfs, favourite, sharing, authorization, audit, checkpoint, notification, profile, admin
 │   │   ├── middleware/        # authentication.py, error_handler.py, security_headers.py
 │   │   └── utils/             # validators.py, responses.py, file_validation.py
-│   ├── tests/                 # Pytest security & integration suite (40 tests)
+│   ├── tests/                 # Pytest security & integration suite (54 tests)
 │   ├── Procfile
 │   ├── pytest.ini
 │   ├── requirements.txt
@@ -112,8 +112,8 @@ Frontend serves on `http://localhost:5173`.
 cd backend
 python -m pytest --cov=app --cov-report=term-missing -v
 ```
-- Verified locally with `mongomock` + `fs.files`/`fs.chunks` adapter: **40 passed in 4.53s** (**83% total statement coverage**).
-- To run against a live MongoDB Atlas test database (real `GridFSBucket` + replica-set transactions), set `USE_REAL_MONGO=true` and `TEST_MONGO_URI` in `.env` pointing to a dedicated test database (`trustvault_test`).
+- Verified locally with `mongomock` + `fs.files`/`fs.chunks` adapter: **54 passed in 5.49s** (**84% total statement coverage**, `3121` statements, `485` missed).
+- Verified against live MongoDB Atlas test database (`USE_REAL_MONGO=true`, `trustvault_test` with real `GridFSBucket` + replica-set transactions) across 29 critical security, revocation, deletion, lockout, checkpoint, and audit-isolation tests: **29 passed in 165.19s (0:02:45)**.
 
 ### Frontend Tests & Production Build
 ```powershell
@@ -121,6 +121,8 @@ cd frontend
 npm test
 npm run build
 ```
+- Frontend checks (`node --test tests/frontend.test.mjs`): **8/8 passed** (`613.68 ms`).
+- Production bundle (`vite build`): **✓ built in 13.56s** (`2249` modules transformed), **0** secret matches in `frontend/dist/assets/*.js`.
 
 ---
 
@@ -152,5 +154,5 @@ npm run build
 - **Previously Downloaded Copies**: Immediate revocation blocks all subsequent server-mediated requests, but cannot erase local files or screenshots already captured by an authorized user before revocation.
 - **In-Flight Stream Buffers**: Mid-stream revocation stops further 64 KiB GridFS chunks from being read, though bytes already flushed to the OS/client socket cannot be unsent.
 - **Rate-Limit Storage Scaling**: `memory://` rate-limit counters are shared across threads only within a single Gunicorn worker (`--workers 1 --threads 4` in [render.yaml](file:///D:/TEJA/project/TRUSTVAULT/render.yaml)). Scaling out to multiple workers/instances requires setting `RATELIMIT_STORAGE_URI` to an external shared Redis store.
-- **Audit Immutability**: A hash chain inside MongoDB detects tampering, **but cannot prevent an attacker with full MongoDB admin privileges from rewriting the chain** unless external Ed25519 checkpoint keys are kept outside MongoDB and DB roles restrict updates/deletes on `audit_logs`.
+- **Atlas Least-Privilege & Signing Activation Note**: In MongoDB Atlas M0 production, create or configure a restricted DB role/user that permits `insert`/`find` (without `update`/`delete`) on `audit_logs`, configure both `AUDIT_SIGNING_PRIVATE_KEY` and `AUDIT_SIGNING_PUBLIC_KEY` (generated via `flask --app run generate-audit-keypair`) in Render environment variables (validated at app startup), and trigger an initial signed checkpoint via `POST /api/audit/checkpoints` as `ADMIN`. Until configured in Render, `audit_checkpoints` remains empty and `signature_verification_enabled` reports `false`.
 - **MongoDB M0 Free-Tier Storage**: Atlas M0 free tier provides 512 MB total storage shared across metadata, sessions, notifications, audit logs, and GridFS `fs.chunks`.

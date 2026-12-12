@@ -23,7 +23,12 @@
 2. `can_revoke_share` verifies authority; `find_one_and_update` atomically flips `ACTIVE` -> `REVOKED` with `revoked_at` and `revoked_by`, logs `ACCESS_REVOKED`, and creates a recipient notification (wrapped in a MongoDB transaction on replica sets).
 3. Every subsequent `/view`, `/download`, metadata, and `/shares/received` check queries live MongoDB and returns `404` immediately; active chunked streams re-check permission between chunks.
 
-## 5. Audit Chain Verification Workflow
+## 5. Soft Deletion, Restoration & Account Deletion Workflows
+1. Soft delete (`DELETE /api/documents/<id>`) sets `deleted_at`, preserves GridFS files, moves the document into **Deleted Documents**, and immediately revokes all active shares.
+2. Restoration (`POST /api/documents/<id>/restore`) by owner or `ADMIN` returns the document strictly with **PRIVATE** access (`share_count: 0`; prior recipients never regain access automatically). Permanent deletion (`DELETE /api/documents/<id>/permanent`) purges GridFS `fs.files`/`fs.chunks` and metadata while preserving `audit_logs`.
+3. Self-service account deletion initiates `POST /api/users/account/delete/challenge` to determine server-side verification (`security_questions` when v2 configured, `password` when unconfigured, `409` block on legacy/partial records), atomically consumes the single-use `ACCOUNT_DELETION` challenge, deactivates `users` + bumps `session_version`, revokes active shares, purges owned GridFS binaries, and logs `ACCOUNT_DELETED`.
+
+## 6. Audit Chain Verification Workflow
 1. `GET /api/audit-logs/verify` reads all `audit_logs` sorted by `sequence_number`.
-2. Verifies contiguous `1..N` numbering, `previous_hash` chain linkage, recomputed `SHA256(canonical_event_data + previous_hash)`, and Ed25519 signatures on any `audit_checkpoints`.
-3. Logs `AUDIT_INTEGRITY_CHECK` and returns `{ valid, event_count, checkpoints_verified, errors }`.
+2. Verifies contiguous `1..N` numbering, `previous_hash` chain linkage, recomputed `SHA256(canonical_event_data + previous_hash)`, and Ed25519 signatures on any `audit_checkpoints` (accurately reporting `signature_verification_enabled: false` and `checkpoints_verified: 0` when public signing key config is absent; startup `create_app` rejects mismatched configured keypairs).
+3. Logs `AUDIT_INTEGRITY_CHECK` and returns `{ valid, event_count, checkpoints_verified, signature_verification_enabled, errors }`.

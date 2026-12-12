@@ -4,7 +4,13 @@ from app.database.connection import get_db
 from app.extensions import limiter
 from app.middleware.authentication import login_required
 from app.services.auth_service import search_active_users
-from app.services.profile_service import delete_account, get_profile, update_profile
+from app.services.profile_service import (
+    cancel_account_deletion_challenge,
+    delete_account,
+    get_profile,
+    initiate_account_deletion_challenge,
+    update_profile,
+)
 from app.utils.responses import error_response, ok_response
 from app.utils.validators import require_json_dict
 
@@ -40,9 +46,41 @@ def patch_my_profile():
     return ok_response(data={"user": updated_user}, message="Profile updated.", user=updated_user)
 
 
+@profile_bp.get("/account/delete/challenge")
+@profile_bp.post("/account/delete/challenge")
+@login_required
+@limiter.limit("10 per minute")
+def initiate_delete_my_account():
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, err_msg = initiate_account_deletion_challenge(
+        db,
+        user=g.current_user,
+        request_id=getattr(g, "request_id", None),
+    )
+    if err_msg:
+        extra = {k: v for k, v in (payload or {}).items() if k not in ("success", "error", "message")}
+        return error_response(err_msg, status_code, **extra)
+    top_level = {k: v for k, v in payload.items() if k not in ("data", "message", "status_code", "success")}
+    return ok_response(data=payload, **top_level)
+
+
+@profile_bp.post("/account/delete/cancel")
+@login_required
+def cancel_delete_my_account():
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    payload = cancel_account_deletion_challenge(db, user=g.current_user)
+    return ok_response(data=payload, message="Account deletion cancelled.", cancelled=True)
+
+
 @profile_bp.delete("/account")
 @profile_bp.post("/account/delete")
 @login_required
+@limiter.limit("10 per minute")
 def delete_my_account():
     data, err = require_json_dict(request)
     if err:
@@ -57,6 +95,10 @@ def delete_my_account():
         db,
         user=g.current_user,
         password=data.get("password"),
+        predefined_answer_raw=data.get("predefined_answer"),
+        custom_answer_raw=data.get("custom_answer"),
+        challenge_id=data.get("challenge_id"),
+        confirm_deletion=data.get("confirm_deletion"),
         bucket_name=bucket_name,
         request_id=getattr(g, "request_id", None),
     )

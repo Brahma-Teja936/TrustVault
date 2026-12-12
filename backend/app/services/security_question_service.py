@@ -28,6 +28,8 @@ PREDEFINED_BY_NUM = {str(idx + 1): item["id"] for idx, item in enumerate(PREDEFI
 
 RECOVERY_MAX_ATTEMPTS = 3
 RECOVERY_LOCKOUT_MINUTES = 15
+VERIFICATION_MAX_ATTEMPTS = 3
+VERIFICATION_LOCKOUT_MINUTES = 15
 CUSTOM_QUESTION_MIN_LEN = 8
 CUSTOM_QUESTION_MAX_LEN = 200
 
@@ -203,16 +205,159 @@ def setup_security_questions(
     return get_security_question_status(updated_user), 200, None
 
 
+def verify_configured_security_answers(
+    user: dict,
+    *,
+    predefined_answer_raw: str,
+    custom_answer_raw: str,
+) -> tuple[bool, int, str | None]:
+    """Verify both configured security-question answers against stored bcrypt hashes."""
+    if not is_v2_configured(user):
+        return False, 400, "Security questions are not configured."
+    ans1, err1 = normalize_security_answer(predefined_answer_raw)
+    ans2, err2 = normalize_security_answer(custom_answer_raw)
+    if err1 or err2:
+        return False, 400, "Both security question answers are required."
+    sq = user["security_questions"]
+    a1_ok = verify_password(ans1, sq.get("predefined_answer_hash", ""))
+    a2_ok = verify_password(ans2, sq.get("custom_answer_hash", ""))
+    if not (a1_ok and a2_ok):
+        return False, 403, "One or both security answers are incorrect."
+    return True, 200, None
+
+
+def _check_account_verification_lockout(
+    db,
+    user: dict,
+    *,
+    operation: str,
+    request_id: str | None = None,
+) -> tuple[bool, int, str | None]:
+    """Enforce account-level 15-minute lockout across browsers/IPs for credential verification."""
+    if db is None:
+        return True, 200, None
+    live = db.users.find_one(
+        {"_id": user["_id"]},
+        {"verification_locked_until": 1, "verification_failed_attempts": 1},
+    )
+    if live is None:
+        return False, 401, "Authentication required."
+
+    now = utc_now()
+    locked_until = _ensure_utc(live.get("verification_locked_until"))
+    if locked_until and locked_until > now:
+        remaining = max(1, int((locked_until - now).total_seconds()))
+        record_event(
+            db,
+            action="ACCESS_DENIED",
+            outcome="DENIED",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            target_user_id=user["_id"],
+            request_id=request_id,
+            details={"operation": operation, "reason": "account_verification_locked", "retry_after_seconds": remaining},
+        )
+        return (
+            False,
+            429,
+            f"Too many failed verification attempts. Verification is locked for {VERIFICATION_LOCKOUT_MINUTES} minutes.",
+        )
+
+    if locked_until and locked_until <= now:
+        db.users.update_one(
+            {"_id": user["_id"]},
+            {"$set": {"verification_failed_attempts": 0, "verification_locked_until": None}},
+        )
+    return True, 200, None
+
+
+def _record_account_verification_failure(
+    db,
+    user: dict,
+    *,
+    operation: str,
+    default_error: str,
+    request_id: str | None = None,
+) -> tuple[bool, int, str]:
+    """Atomically increment per-account verification failures and lock at threshold."""
+    if db is None:
+        return False, 403, default_error
+    now = utc_now()
+    updated = db.users.find_one_and_update(
+        {"_id": user["_id"]},
+        {"$inc": {"verification_failed_attempts": 1}, "$set": {"updated_at": now}},
+        return_document=ReturnDocument.AFTER,
+    )
+    attempts = int((updated or {}).get("verification_failed_attempts", 1))
+    if attempts >= VERIFICATION_MAX_ATTEMPTS:
+        lock_until = now + timedelta(minutes=VERIFICATION_LOCKOUT_MINUTES)
+        db.users.update_one(
+            {"_id": user["_id"]},
+            {"$set": {"verification_locked_until": lock_until, "updated_at": now}},
+        )
+        record_event(
+            db,
+            action="ACCESS_DENIED",
+            outcome="DENIED",
+            actor_id=user["_id"],
+            actor_role=user.get("role", "USER"),
+            target_user_id=user["_id"],
+            request_id=request_id,
+            details={
+                "operation": operation,
+                "reason": "account_verification_locked",
+                "failed_attempts": attempts,
+                "lockout_minutes": VERIFICATION_LOCKOUT_MINUTES,
+            },
+        )
+        return (
+            False,
+            429,
+            f"Too many failed verification attempts. Security verification is locked for {VERIFICATION_LOCKOUT_MINUTES} minutes.",
+        )
+
+    remaining = VERIFICATION_MAX_ATTEMPTS - attempts
+    record_event(
+        db,
+        action="ACCESS_DENIED",
+        outcome="DENIED",
+        actor_id=user["_id"],
+        actor_role=user.get("role", "USER"),
+        target_user_id=user["_id"],
+        request_id=request_id,
+        details={"operation": operation, "reason": "invalid_verification_credentials", "attempt_number": attempts},
+    )
+    return False, 403, f"{default_error} {remaining} attempt(s) remaining before temporary lockout."
+
+
+def _clear_account_verification_lockout(db, user_id) -> None:
+    if db is None:
+        return
+    db.users.update_one(
+        {"_id": user_id},
+        {"$set": {"verification_failed_attempts": 0, "verification_locked_until": None}},
+    )
+
+
 def verify_existing_manage_credentials(
     user: dict,
     *,
     current_password: str,
     predefined_answer_raw: str,
     custom_answer_raw: str,
+    db=None,
+    operation: str = "verify_manage_security_questions",
+    request_id: str | None = None,
 ) -> tuple[bool, int, str | None]:
-    """Verify current password + existing predefined & custom answers without leaking partial results."""
+    """Verify current password + existing predefined & custom answers with account-level lockout."""
     if not is_v2_configured(user):
         return False, 400, "Please complete initial security question setup first."
+
+    ok_lock, lock_code, lock_err = _check_account_verification_lockout(
+        db, user, operation=operation, request_id=request_id
+    )
+    if not ok_lock:
+        return False, lock_code, lock_err
 
     if not isinstance(current_password, str) or not current_password:
         return False, 400, "Current password and both security answers are required."
@@ -228,7 +373,14 @@ def verify_existing_manage_credentials(
     a2_ok = verify_password(ans2, sq.get("custom_answer_hash", ""))
 
     if not (pw_ok and a1_ok and a2_ok):
-        return False, 403, "Verification failed. Current password or security answers are incorrect."
+        return _record_account_verification_failure(
+            db,
+            user,
+            operation=operation,
+            default_error="Verification failed. Current password or security answers are incorrect.",
+            request_id=request_id,
+        )
+    _clear_account_verification_lockout(db, user["_id"])
     return True, 200, None
 
 
@@ -326,14 +478,30 @@ def verify_current_password_for_change(
     user: dict,
     *,
     current_password: str,
+    db=None,
+    request_id: str | None = None,
 ) -> tuple[bool, int, str | None]:
-    """Verify authenticated user's current password for Step 1 of Update Password."""
+    """Verify authenticated user's current password for Step 1 of Update Password with lockout."""
     if not is_v2_configured(user):
         return False, 400, "Please configure your security questions before updating your password."
+
+    ok_lock, lock_code, lock_err = _check_account_verification_lockout(
+        db, user, operation="change_password_verify_password", request_id=request_id
+    )
+    if not ok_lock:
+        return False, lock_code, lock_err
+
     if not isinstance(current_password, str) or not current_password:
         return False, 400, "Current password is required."
     if not verify_password(current_password, user.get("password_hash", "")):
-        return False, 403, "Current password is incorrect."
+        return _record_account_verification_failure(
+            db,
+            user,
+            operation="change_password_verify_password",
+            default_error="Current password is incorrect.",
+            request_id=request_id,
+        )
+    _clear_account_verification_lockout(db, user["_id"])
     return True, 200, None
 
 
@@ -342,19 +510,35 @@ def verify_security_answers_for_change(
     *,
     predefined_answer_raw: str,
     custom_answer_raw: str,
+    db=None,
+    request_id: str | None = None,
 ) -> tuple[bool, int, str | None]:
-    """Verify both configured security answers for Step 2 of Update Password."""
+    """Verify both configured security answers for Step 2 of Update Password with lockout."""
     if not is_v2_configured(user):
         return False, 400, "Please configure your security questions before updating your password."
-    ans1, err1 = normalize_security_answer(predefined_answer_raw)
-    ans2, err2 = normalize_security_answer(custom_answer_raw)
-    if err1 or err2:
-        return False, 400, "Both security question answers are required."
-    sq = user["security_questions"]
-    a1_ok = verify_password(ans1, sq.get("predefined_answer_hash", ""))
-    a2_ok = verify_password(ans2, sq.get("custom_answer_hash", ""))
-    if not (a1_ok and a2_ok):
-        return False, 403, "One or both security answers are incorrect."
+
+    ok_lock, lock_code, lock_err = _check_account_verification_lockout(
+        db, user, operation="change_password_verify_answers", request_id=request_id
+    )
+    if not ok_lock:
+        return False, lock_code, lock_err
+
+    ok_ans, ans_code, ans_err = verify_configured_security_answers(
+        user,
+        predefined_answer_raw=predefined_answer_raw,
+        custom_answer_raw=custom_answer_raw,
+    )
+    if not ok_ans:
+        if ans_code == 400:
+            return False, 400, ans_err
+        return _record_account_verification_failure(
+            db,
+            user,
+            operation="change_password_verify_answers",
+            default_error="One or both security answers are incorrect.",
+            request_id=request_id,
+        )
+    _clear_account_verification_lockout(db, user["_id"])
     return True, 200, None
 
 
@@ -420,11 +604,14 @@ def change_password_with_security_questions(
         )
         return False, 400, pw_err, None
 
-    ok, _, _ = verify_existing_manage_credentials(
+    ok, v_code, v_err = verify_existing_manage_credentials(
         user,
         current_password=current_password,
         predefined_answer_raw=predefined_answer_raw,
         custom_answer_raw=custom_answer_raw,
+        db=db,
+        operation="change_password",
+        request_id=request_id,
     )
     if not ok:
         record_event(
@@ -437,7 +624,7 @@ def change_password_with_security_questions(
             request_id=request_id,
             details={"reason": "invalid_credentials_or_security_answers"},
         )
-        return False, 403, "Verification failed. Check your current password and security answers.", None
+        return False, v_code, v_err or "Verification failed. Check your current password and security answers.", None
 
     now = utc_now()
     new_hash = hash_password(new_password)

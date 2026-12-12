@@ -274,3 +274,23 @@ User requested (1) replacing legacy 2-predefined security questions with 1 prede
 - `python -m pytest --cov=app --cov-report=term-missing -v`: **40 passed in 4.53s** (`83%` statement coverage), including `test_security_questions_and_passwords.py` and `test_notifications_and_audit_isolation.py` proving notification deletion never alters `audit_logs` or audit chain integrity.
 - `npm --prefix frontend test`: **5 passed**.
 - `npm --prefix frontend run build`: Vite production bundle succeeded.
+
+---
+
+## Entry 15 — 2026-12-12 — Final Audit Remediation & Production Readiness (`H-03`, `H-01`, `M-02`, `L-01`, `M-01`)
+
+### Prompt Summary
+Building from commit `5d9b8eb` and `TRUSTVAULT_FINAL_AUDIT_REPORT.md`, the user requested full remediation of:
+- `H-03`: Account deletion security verification driven strictly by DB state (both security questions when v2 configured, current password when unconfigured, `409` fail-safe on legacy/incomplete records) + single-use operation-bound `ACCOUNT_DELETION` challenge + matching `Settings.jsx` deletion modal.
+- `H-01`: Startup Ed25519 signing keypair validation, honest `signature_verification_enabled` reporting when `pub_key` is absent, `.env.example` / deployment documentation, and honest status check against production Atlas (`trustvault`).
+- `M-02`: Atomic 3-strike / 15-minute account-level verification lockout (`verification_failed_attempts`, `verification_locked_until`) across Change Password & Manage Security Questions verification endpoints + `/api/auth/verify-answers` alias.
+- `L-01`: Removal of obsolete `frontend/src/components/security/ChangePasswordPanel.jsx` and frontend regression assertion.
+- `M-01`: Full documentation synchronization (`README.md`, `THREATS.md`, `docs/THREATS.md`, `docs/api-documentation.md`, `TEST_RESULTS.md`, `SECURITY_AUDIT_REPORT.md`, `PROMPTS.md`) + `TRUSTVAULT_FINAL_REMEDIATION_REPORT.md`, with honest `NOT VERIFIED` / `BLOCKED — USER ACTION REQUIRED` status for live Vercel/Render URLs absent from the workspace.
+
+### Implementation & Verification Summary
+- Updated [checkpoint_service.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/services/checkpoint_service.py), [audit_service.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/services/audit_service.py), [__init__.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/__init__.py), [security_question_service.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/services/security_question_service.py), [auth_routes.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/routes/auth_routes.py), [profile_service.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/services/profile_service.py), [profile_routes.py](file:///D:/TEJA/project/TRUSTVAULT/backend/app/routes/profile_routes.py), [profileService.js](file:///D:/TEJA/project/TRUSTVAULT/frontend/src/services/profileService.js), [Settings.jsx](file:///D:/TEJA/project/TRUSTVAULT/frontend/src/pages/Settings.jsx), deleted `ChangePasswordPanel.jsx`, updated [frontend.test.mjs](file:///D:/TEJA/project/TRUSTVAULT/frontend/tests/frontend.test.mjs), and added [test_remediation_h01_h03_m02.py](file:///D:/TEJA/project/TRUSTVAULT/backend/tests/test_remediation_h01_h03_m02.py).
+- `python -m pytest --cov=app --cov-report=term-missing -v`: **54 passed in 5.49s** (`84%` total statement coverage, `3121` statements, `485` missed).
+- `USE_REAL_MONGO=true` live Atlas (`trustvault_test`): **29 passed in 165.19s (0:02:45)**.
+- `npm test`: **8/8 passed** (`613.68 ms`); `npm run build`: **✓ built in 13.56s** (`2249` modules, `0` secrets matched in `dist/assets/*.js`).
+- Read-only production Atlas `trustvault` check: `14` users, `6` documents, `171` audit events (`valid: True`), **`0` `audit_checkpoints`**, `signature_verification_enabled: False` (`H-01` = `FIXED — PRODUCTION CONFIGURATION PENDING` until Render signing env vars are populated and initial checkpoint created).
+- Live Vercel/Render HTTPS & interactive browser QA (`H-02` / `L-02`): `NOT VERIFIED` / `BLOCKED — USER ACTION REQUIRED` (no live URLs in workspace; Chrome DevTools unavailable).
