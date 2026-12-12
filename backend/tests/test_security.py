@@ -41,6 +41,32 @@ def test_profile_update_and_protected_fields_blocked(app):
         == 403
     )
 
+    # Theme preference persists and validates strictly (Light / Dark / System)
+    assert prof.get_json()["user"]["theme"] == "Light"
+    dark_upd = alice_client.patch(
+        "/api/users/profile",
+        json={"theme": "dark"},
+        headers={"X-CSRFToken": alice_csrf},
+    )
+    assert dark_upd.status_code == 200
+    assert dark_upd.get_json()["user"]["theme"] == "Dark"
+    assert alice_client.get("/api/auth/me").get_json()["user"]["theme"] == "Dark"
+
+    sys_upd = alice_client.patch(
+        "/api/users/profile",
+        json={"theme": "System"},
+        headers={"X-CSRFToken": alice_csrf},
+    )
+    assert sys_upd.status_code == 200
+    assert sys_upd.get_json()["user"]["theme"] == "System"
+
+    bad_theme = alice_client.patch(
+        "/api/users/profile",
+        json={"theme": "neon-purple"},
+        headers={"X-CSRFToken": alice_csrf},
+    )
+    assert bad_theme.status_code == 400
+
 
 def test_notifications_mark_read_and_idor_isolation(app):
     alice_client, _, alice_csrf = register_and_login(app, "Alice", "alice@example.com")

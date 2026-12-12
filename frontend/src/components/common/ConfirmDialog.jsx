@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "./Button";
 
@@ -13,14 +14,30 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  useEffect(() => {
+    if (!open || loading) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        onCancel?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, loading, onCancel]);
+
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      onMouseDown={(e) => {
+        if (!loading && e.target === e.currentTarget) {
+          onCancel?.();
+        }
+      }}
     >
       <div className="w-full max-w-md rounded-2xl border border-[#EBEBEB] bg-white p-6 shadow-xl">
         <div className="flex items-start gap-3.5">

@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Activity,
   Clock,
   FileText,
   Inbox,
   Lock,
-  LogOut,
   Share2,
   ShieldCheck,
   Upload,
   Users,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import { useToast } from "../context/ToastContext";
 import { documentService } from "../services/documentService";
 import { sharingService } from "../services/sharingService";
 import { auditService } from "../services/auditService";
@@ -35,9 +33,7 @@ import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { extractErrorMessage, formatShortDate } from "../utils/format";
 
 export function Dashboard() {
-  const { user, logout } = useAuth();
-  const toast = useToast();
-  const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -46,7 +42,6 @@ export function Dashboard() {
   const [sharedByMe, setSharedByMe] = useState([]);
   const [events, setEvents] = useState([]);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -72,17 +67,6 @@ export function Dashboard() {
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
-
-  const handleSignOut = async () => {
-    setSigningOut(true);
-    try {
-      await logout();
-      toast.info("Signed out of TrustVault.");
-      navigate("/login", { replace: true });
-    } finally {
-      setSigningOut(false);
-    }
-  };
 
   if (loading) return <LoadingSkeleton rows={5} />;
 
@@ -132,7 +116,7 @@ export function Dashboard() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <div className="pt-1">
             <Button
               type="button"
               onClick={() => setUploadModalOpen(true)}
@@ -140,16 +124,6 @@ export function Dashboard() {
             >
               <Upload className="w-4 h-4 shrink-0" />
               Quick Upload Document
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleSignOut}
-              disabled={signingOut}
-              className="gap-2 bg-white hover:bg-[#FFF2F0] hover:text-rose-700 hover:border-rose-200"
-            >
-              <LogOut className="w-4 h-4 shrink-0" />
-              {signingOut ? "Signing Out..." : "Sign Out"}
             </Button>
           </div>
         </div>

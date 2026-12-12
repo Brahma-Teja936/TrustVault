@@ -95,6 +95,7 @@ def upload_document(
         "created_at": now,
         "updated_at": now,
         "deleted_at": None,
+        "account_deleted_at": None,
     }
     insert_res = db.documents.insert_one(doc_record)
     doc_record["_id"] = insert_res.inserted_id
@@ -204,7 +205,7 @@ def reconcile_incomplete_uploads(db, bucket_name: str = "fs", older_than_seconds
 def list_owner_documents(db, owner_id) -> list[dict]:
     docs = list(
         db.documents.find(
-            {"owner_id": owner_id, "upload_status": "AVAILABLE", "deleted_at": None}
+            {"owner_id": owner_id, "upload_status": "AVAILABLE", "deleted_at": None, "account_deleted_at": None}
         ).sort("created_at", -1)
     )
     fav_ids = get_user_favourite_doc_ids(db, owner_id)
@@ -228,7 +229,7 @@ def list_shared_with_user(db, user_id) -> list[dict]:
     docs_by_id = {
         d["_id"]: d
         for d in db.documents.find(
-            {"_id": {"$in": doc_ids}, "upload_status": "AVAILABLE", "deleted_at": None}
+            {"_id": {"$in": doc_ids}, "upload_status": "AVAILABLE", "deleted_at": None, "account_deleted_at": None}
         )
     }
     owner_ids = list({d["owner_id"] for d in docs_by_id.values()})
@@ -264,7 +265,9 @@ def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | 
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
     allowed, status_code, reason = can_view_document(db, user, doc)
     if not allowed:
         return None, status_code, reason
@@ -298,7 +301,9 @@ def stream_document_response(
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
 
     if mode == "view":
         allowed, status_code, reason = can_view_document(db, user, doc)
@@ -412,7 +417,7 @@ def delete_document(
     if doc_oid is None:
         return False, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None})
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "account_deleted_at": None})
     allowed, status_code, reason = can_manage_document(db, user, doc)
     if not allowed:
         if doc is not None:
@@ -514,7 +519,7 @@ def delete_document(
 
 def list_deleted_documents(db, user: dict, bucket_name: str = "fs") -> list[dict]:
     """Return deleted documents owned by the user (or all deleted documents for authorized ADMIN)."""
-    query = {"deleted_at": {"$ne": None}, "upload_status": "AVAILABLE"}
+    query = {"deleted_at": {"$ne": None}, "account_deleted_at": None, "upload_status": "AVAILABLE"}
     if user.get("role") != "ADMIN":
         query["owner_id"] = user["_id"]
 
@@ -565,7 +570,7 @@ def restore_deleted_document(
     if doc_oid is None:
         return None, 404, "Deleted document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}})
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}, "account_deleted_at": None})
     allowed, status_code, reason = can_manage_deleted_document(db, user, doc)
     if not allowed:
         if doc is not None:
@@ -692,7 +697,7 @@ def permanently_delete_document(
     if doc_oid is None:
         return False, 404, "Deleted document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}})
+    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": {"$ne": None}, "account_deleted_at": None})
     allowed, status_code, reason = can_manage_deleted_document(db, user, doc)
     if not allowed:
         if doc is not None:

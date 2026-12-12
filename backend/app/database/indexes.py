@@ -60,6 +60,21 @@ def ensure_indexes(db):
         name="idx_favourites_user_created",
     )
 
+    # account_recovery_sessions: single-use token_hash lookup & per-user cleanup
+    db.account_recovery_sessions.create_index(
+        [("token_hash", ASCENDING)],
+        unique=True,
+        name="uq_recovery_sessions_token_hash",
+    )
+    db.account_recovery_sessions.create_index(
+        [("user_id", ASCENDING)],
+        name="idx_recovery_sessions_user_id",
+    )
+    db.account_recovery_sessions.create_index(
+        [("expires_at", ASCENDING)],
+        name="idx_recovery_sessions_expires_at",
+    )
+
 
 def _supports_partial_filter(db) -> bool:
     return not db.__class__.__module__.startswith("mongomock")

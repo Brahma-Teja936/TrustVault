@@ -16,6 +16,7 @@ def _is_available_document(document: dict | None) -> bool:
     return bool(
         document
         and document.get("deleted_at") is None
+        and document.get("account_deleted_at") is None
         and document.get("upload_status") == "AVAILABLE"
     )
 
@@ -47,7 +48,9 @@ def _resolve_document(db, doc_or_id) -> dict | None:
     oid = parse_object_id(str(doc_or_id)) if doc_or_id is not None else None
     if oid is None or db is None:
         return None
-    return db.documents.find_one({"_id": oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    return db.documents.find_one(
+        {"_id": oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
 
 
 def is_document_owner(user: dict | None, document: dict | None) -> bool:
@@ -120,9 +123,13 @@ def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, s
     document = doc_or_id
     if not isinstance(document, dict):
         oid = parse_object_id(str(doc_or_id)) if doc_or_id is not None else None
-        document = db.documents.find_one({"_id": oid, "deleted_at": {"$ne": None}}) if (oid is not None and db is not None) else None
+        document = (
+            db.documents.find_one({"_id": oid, "deleted_at": {"$ne": None}, "account_deleted_at": None})
+            if (oid is not None and db is not None)
+            else None
+        )
 
-    if not document or document.get("deleted_at") is None:
+    if not document or document.get("deleted_at") is None or document.get("account_deleted_at") is not None:
         return False, 404, "Deleted document not found."
 
     if str(document.get("owner_id")) == str(user.get("_id")):
@@ -144,7 +151,12 @@ def can_revoke_share(user: dict | None, document: dict | None, share: dict | Non
     """Owner of the document (or policy-authorized ADMIN) may revoke a share."""
     if not _is_active_user(user):
         return False, 401, "Authentication required."
-    if document is None or document.get("deleted_at") is not None or share is None:
+    if (
+        document is None
+        or document.get("deleted_at") is not None
+        or document.get("account_deleted_at") is not None
+        or share is None
+    ):
         return False, 404, "Share not found."
     if str(share.get("document_id")) != str(document.get("_id")):
         return False, 404, "Share not found."

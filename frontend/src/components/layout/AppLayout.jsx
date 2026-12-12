@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
-import { Topbar } from "./Topbar";
+import { GlobalHeader } from "./GlobalHeader";
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const isDashboard = location.pathname === "/dashboard" || location.pathname === "/";
+  const isSettings = location.pathname === "/settings";
 
   return (
     <div className="min-h-screen flex bg-[#F5F5F5]">
@@ -34,11 +35,17 @@ export function AppLayout() {
       {/* Main Content Canvas */}
       <div
         className={`flex-1 flex flex-col min-w-0 ${
-          isDashboard ? "bg-white" : "bg-[#F5F5F5]"
+          isDashboard || isSettings ? "bg-white" : "bg-[#F5F5F5]"
         }`}
       >
-        <Topbar onOpenMobile={() => setMobileOpen(true)} />
-        <main className="flex-1 px-4 py-6 sm:px-8 sm:py-8 max-w-6xl w-full mx-auto">
+        <GlobalHeader onOpenMobile={() => setMobileOpen(true)} />
+        <main
+          className={
+            isSettings
+              ? "flex-1 w-full min-w-0"
+              : "flex-1 px-4 py-6 sm:px-8 sm:py-8 max-w-6xl w-full mx-auto"
+          }
+        >
           <Outlet />
         </main>
       </div>

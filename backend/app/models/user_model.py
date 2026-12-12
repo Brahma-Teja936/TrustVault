@@ -43,9 +43,17 @@ def serialize_user(user_doc: dict | None) -> dict | None:
         "phone": user_doc.get("phone", ""),
         "country": user_doc.get("country", ""),
         "state": user_doc.get("state", ""),
+        "theme": user_doc.get("theme", "Light"),
         "profile_image_id": str(user_doc["profile_image_id"]) if user_doc.get("profile_image_id") else None,
         "role": user_doc.get("role", "USER"),
         "is_active": bool(user_doc.get("is_active", False)),
+        "account_status": user_doc.get(
+            "account_status",
+            "ACTIVE"
+            if user_doc.get("is_active", False)
+            else ("PERMANENTLY_DELETED" if user_doc.get("permanently_deleted") else "DISABLED"),
+        ),
+        "deleted_at": iso_utc(user_doc.get("deleted_at")),
         "security_questions_configured": sq_status["configured"],
         "security_questions_migration_required": sq_status["migration_required"],
         "security_questions": sq_status,

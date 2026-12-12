@@ -7,6 +7,13 @@ from app.extensions import limiter
 from app.middleware.authentication import login_required
 from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
+from app.services.account_recovery_service import (
+    cancel_account_recovery,
+    complete_account_recovery,
+    configure_recovery_security_questions,
+    start_account_recovery,
+    verify_recovery_password,
+)
 from app.services.auth_service import authenticate_user, bootstrap_admin, create_user
 from app.services.notification_service import create_notification
 from app.services.security_question_service import (
@@ -545,3 +552,115 @@ def reset_password_route():
         session.clear()
     csrf_tok = generate_csrf()
     return ok_response(data={"csrf_token": csrf_tok}, message=msg, csrf_token=csrf_tok)
+
+
+@auth_bp.post("/account-recovery/start")
+@limiter.limit("10 per minute")
+def start_deleted_account_recovery_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, rec_err = start_account_recovery(
+        db,
+        email_raw=data.get("email"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if rec_err:
+        return error_response(rec_err, status_code)
+    top_level = _safe_top_level(payload, "data", "message", "status_code", "success")
+    return ok_response(data=payload, message=payload.get("message", "Recovery started."), **top_level)
+
+
+@auth_bp.post("/account-recovery/verify-password")
+@limiter.limit("10 per minute")
+def verify_deleted_account_password_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, v_err = verify_recovery_password(
+        db,
+        recovery_token=data.get("recovery_token"),
+        email_raw=data.get("email"),
+        password=data.get("password"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if v_err:
+        return error_response(v_err, status_code, **_safe_top_level(payload, "success", "error", "message"))
+    top_level = _safe_top_level(payload, "data", "message", "status_code", "success")
+    return ok_response(data=payload, message="Password verified.", **top_level)
+
+
+@auth_bp.post("/account-recovery/setup-security-questions")
+@limiter.limit("10 per minute")
+def setup_deleted_account_sq_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, setup_err = configure_recovery_security_questions(
+        db,
+        recovery_token=data.get("recovery_token"),
+        predefined_id_raw=data.get("predefined_id"),
+        predefined_answer_raw=data.get("predefined_answer"),
+        custom_question_raw=data.get("custom_question"),
+        custom_answer_raw=data.get("custom_answer"),
+        confirm_custom_answer_raw=data.get("confirm_custom_answer"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if setup_err:
+        return error_response(setup_err, status_code, **_safe_top_level(payload, "success", "error", "message"))
+    top_level = _safe_top_level(payload, "data", "message", "status_code", "success")
+    return ok_response(data=payload, message=payload.get("message", "Security questions saved."), **top_level)
+
+
+@auth_bp.post("/account-recovery/verify-security-questions")
+@limiter.limit("10 per minute")
+def verify_deleted_account_sq_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, rec_err = complete_account_recovery(
+        db,
+        recovery_token=data.get("recovery_token"),
+        predefined_answer_raw=data.get("predefined_answer"),
+        custom_answer_raw=data.get("custom_answer"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if rec_err:
+        return error_response(rec_err, status_code, **_safe_top_level(payload, "success", "error", "message"))
+    top_level = _safe_top_level(payload, "data", "message", "status_code", "success")
+    return ok_response(data=payload, message=payload.get("message", "Account restored."), **top_level)
+
+
+@auth_bp.post("/account-recovery/cancel")
+@limiter.limit("15 per minute")
+def cancel_deleted_account_recovery_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload = cancel_account_recovery(db, recovery_token=data.get("recovery_token"))
+    return ok_response(data=payload, message="Account recovery cancelled.", cancelled=True)

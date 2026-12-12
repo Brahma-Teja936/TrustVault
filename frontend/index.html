@@ -10,6 +10,22 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var raw = (localStorage.getItem("tv_theme") || "Light").toLowerCase();
+          var sysDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved =
+            raw === "dark" || (raw === "system" && sysDark) ? "dark" : "light";
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.classList.toggle("dark", resolved === "dark");
+          root.style.colorScheme = resolved;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#F5F5F5] text-[#171717] antialiased">
     <div id="root"></div>

@@ -8,3 +8,248 @@
     color: var(--tv-text-primary);
   }
 }
+
+/* Application-wide Dark Mode surface, text, border & component harmonization */
+html.dark body {
+  background-color: var(--tv-bg-main);
+  color: var(--tv-text-primary);
+}
+
+/* Primary backgrounds & surfaces */
+html.dark .bg-\[\#F5F5F5\],
+html.dark .bg-\[\#F8F8F8\] {
+  background-color: var(--tv-bg-main);
+}
+
+html.dark .bg-white:not(.tv-keep-light) {
+  background-color: var(--tv-surface);
+}
+
+html.dark .bg-white\/80,
+html.dark .bg-white\/90 {
+  background-color: rgba(27, 31, 42, 0.88);
+}
+
+html.dark .bg-\[\#FAFAFA\],
+html.dark .bg-\[\#FAFAFA\]\/60,
+html.dark .bg-\[\#FAFAFA\]\/70,
+html.dark .bg-\[\#F7F7F7\],
+html.dark .bg-\[\#F3F4F6\],
+html.dark .bg-\[\#F3F3F3\],
+html.dark .bg-\[\#F2F2F2\],
+html.dark .bg-\[\#EFEFEF\] {
+  background-color: var(--tv-card-secondary);
+}
+
+html.dark .tv-global-header,
+html.dark .tv-sidebar {
+  background-color: var(--tv-sidebar-bg);
+}
+
+html.dark .tv-profile-black-card {
+  background-color: #000000;
+  border-color: var(--tv-border);
+}
+
+/* Soft Hilos dashboard & alert panels adapted for dark contrast */
+html.dark .bg-\[\#F0F6FB\],
+html.dark .bg-\[\#F0F6FB\]\/50,
+html.dark .bg-\[\#F0F6FB\]\/75 {
+  background-color: var(--tv-panel-blue);
+}
+
+html.dark .bg-\[\#FFF2F0\] {
+  background-color: var(--tv-panel-pink);
+}
+
+html.dark .bg-\[\#FBF8E9\] {
+  background-color: var(--tv-panel-yellow);
+}
+
+html.dark .bg-\[\#FEF2F2\],
+html.dark .bg-rose-50 {
+  background-color: rgba(239, 68, 68, 0.14);
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(22, 163, 106, 0.16);
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(230, 162, 60, 0.16);
+}
+
+/* Hilos StatCards pastel dark variants */
+html.dark .bg-\[\#F6B39F\] {
+  background-color: #3a211b;
+}
+html.dark .bg-\[\#F5DF91\] {
+  background-color: #362d14;
+}
+html.dark .bg-\[\#F1C5D8\] {
+  background-color: #351d29;
+}
+html.dark .bg-\[\#B6D4EF\] {
+  background-color: #182a3d;
+}
+
+/* Balanced, non-glare foreground typography */
+html.dark .text-\[\#171717\],
+html.dark .text-\[\#171717\]\/80,
+html.dark .text-\[\#171717\]\/75,
+html.dark .text-\[\#171717\]\/70,
+html.dark .text-\[\#111827\],
+html.dark .text-\[\#1E293B\] {
+  color: var(--tv-text-primary);
+}
+
+html.dark .text-\[\#525252\],
+html.dark .text-\[\#374151\],
+html.dark .text-\[\#475569\] {
+  color: var(--tv-text-secondary);
+}
+
+html.dark .text-\[\#6B7280\],
+html.dark .text-\[\#737373\] {
+  color: var(--tv-text-subtle);
+}
+
+html.dark .text-\[\#8C8C8C\],
+html.dark .text-\[\#9CA3AF\],
+html.dark .text-\[\#A3A3A3\] {
+  color: var(--tv-text-muted);
+}
+
+html.dark .text-sky-800,
+html.dark .text-sky-700,
+html.dark .text-sky-900 {
+  color: #93c5fd;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-800,
+html.dark .text-emerald-900 {
+  color: #6ee7b7;
+}
+
+html.dark .text-amber-700,
+html.dark .text-amber-800,
+html.dark .text-amber-900 {
+  color: #fcd34d;
+}
+
+html.dark .text-rose-600,
+html.dark .text-rose-700,
+html.dark .text-rose-800,
+html.dark .text-rose-900,
+html.dark .text-\[\#991B1B\] {
+  color: #fda4af;
+}
+
+/* Keep primary CTA buttons & badges distinct without harsh glare */
+html.dark .bg-\[\#171717\].text-white {
+  background-color: #2563eb;
+  color: #f0f2f6;
+}
+html.dark .bg-\[\#171717\].text-white:hover {
+  background-color: #1d4ed8;
+}
+
+/* Borders & dividers */
+html.dark .border-\[\#EBEBEB\],
+html.dark .border-\[\#E5E5E5\],
+html.dark .border-\[\#E5E7EB\],
+html.dark .border-\[\#E2E2E2\],
+html.dark .border-\[\#F0F0F0\],
+html.dark .border-\[\#F2F2F2\],
+html.dark .border-\[\#DEDEDE\],
+html.dark .border-\[\#D4D4D4\],
+html.dark .divide-\[\#EBEBEB\] > :not(:first-child),
+html.dark .divide-\[\#F0F0F0\] > :not(:first-child),
+html.dark .divide-\[\#F2F2F2\] > :not(:first-child) {
+  border-color: var(--tv-border);
+}
+
+html.dark .border-black\/\[0\.04\],
+html.dark .border-black\/10 {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+html.dark .hover\:border-black\/15:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+html.dark .border-\[\#B6D4EF\],
+html.dark .border-\[\#B6D4EF\]\/60,
+html.dark .border-\[\#B6D4EF\]\/70,
+html.dark .border-\[\#B6D4EF\]\/80 {
+  border-color: rgba(147, 197, 253, 0.28);
+}
+
+html.dark .border-\[\#F5DF91\],
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80 {
+  border-color: rgba(252, 211, 77, 0.28);
+}
+
+html.dark .border-\[\#F1C5D8\],
+html.dark .border-\[\#F1C5D8\]\/60 {
+  border-color: rgba(253, 164, 175, 0.28);
+}
+
+html.dark .border-emerald-200\/80,
+html.dark .border-emerald-200 {
+  border-color: rgba(110, 231, 183, 0.3);
+}
+
+html.dark .border-rose-200,
+html.dark .border-rose-200\/80,
+html.dark .border-\[\#FECACA\] {
+  border-color: rgba(253, 164, 175, 0.32);
+}
+
+/* Hover backgrounds & text */
+html.dark .hover\:bg-\[\#FAFAFA\]:hover,
+html.dark .hover\:bg-\[\#F7F7F7\]:hover,
+html.dark .hover\:bg-\[\#F5F5F5\]:hover,
+html.dark .hover\:bg-\[\#F3F3F3\]:hover,
+html.dark .hover\:bg-\[\#E5E5E5\]:hover {
+  background-color: #232836;
+}
+
+html.dark .hover\:bg-\[\#FFF2F0\]:hover,
+html.dark .hover\:bg-rose-100:hover {
+  background-color: rgba(239, 68, 68, 0.22);
+}
+
+html.dark .hover\:bg-\[\#EAF2FF\]:hover {
+  background-color: rgba(37, 99, 235, 0.22);
+}
+
+html.dark .hover\:text-rose-700:hover {
+  color: #fda4af;
+}
+
+html.dark .hover\:text-\[\#171717\]:hover {
+  color: var(--tv-text-emphasis);
+}
+
+/* Form controls */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: var(--tv-input-bg);
+  border-color: var(--tv-border);
+  color: var(--tv-text-primary);
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: var(--tv-text-muted);
+}
+
+html.dark input:not([type="checkbox"]):not([type="radio"]):focus,
+html.dark select:focus,
+html.dark textarea:focus {
+  border-color: #2563eb;
+}

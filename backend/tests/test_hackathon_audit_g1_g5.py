@@ -231,18 +231,35 @@ def test_self_service_account_deletion_revokes_shares_purges_gridfs_and_preserve
     )
     assert relogin.status_code == 403
 
-    # Recipient loses access immediately and GridFS binary was purged
+    # Recipient loses access immediately while soft-delete retains GridFS within 30-day recovery period
     assert bob_c.get(f"/api/documents/{doc_id}/view").status_code == 404
     assert bob_c.get(f"/api/documents/{doc_id}/download").status_code == 404
     assert bob_c.get("/api/shares/received").get_json()["shares"] == []
 
     db = app.extensions["mongo_db"]
-    assert db["fs.files"].count_documents({}) == 0
-    assert db["fs.chunks"].count_documents({}) == 0
+    assert db["fs.files"].count_documents({}) == 1
 
-    # Audit history preserved and cryptographic hash chain remains valid
-    assert db.audit_logs.count_documents({"actor_id": alice["id"], "action": "ACCOUNT_DELETED", "outcome": "SUCCESS"}) == 1
+    # Premature permanent purge inside 30-day recovery window is blocked; after 30 days GridFS is purged
+    from datetime import datetime, timedelta, timezone
+    from bson import ObjectId
+    from app.services.profile_service import permanently_delete_account
+
+    ok_early, code_early, _ = permanently_delete_account(db, user_id=ObjectId(alice["id"]), enforce_30_day_grace=True)
+    assert ok_early is False and code_early == 409
+
+    db.users.update_one(
+        {"_id": ObjectId(alice["id"])},
+        {"$set": {"deleted_at": datetime.now(timezone.utc) - timedelta(days=31)}},
+    )
     with app.app_context():
+        ok_perm, code_perm, _ = permanently_delete_account(db, user_id=ObjectId(alice["id"]), enforce_30_day_grace=True)
+        assert ok_perm is True and code_perm == 200
+        assert db["fs.files"].count_documents({}) == 0
+        assert db["fs.chunks"].count_documents({}) == 0
+
+        # Audit history preserved and cryptographic hash chain remains valid
+        assert db.audit_logs.count_documents({"actor_id": alice["id"], "action": "ACCOUNT_DELETED", "outcome": "SUCCESS"}) == 1
+        assert db.audit_logs.count_documents({"actor_id": alice["id"], "action": "ACCOUNT_PERMANENTLY_DELETED", "outcome": "SUCCESS"}) == 1
         assert verify_audit_chain(db)["valid"] is True
 
 

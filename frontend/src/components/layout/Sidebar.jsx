@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -16,7 +17,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { Avatar } from "../common/Avatar";
-import { profileService } from "../../services/profileService";
+import { PROFILE_UPDATED_EVENT, profileService } from "../../services/profileService";
 
 const PRIMARY_NAV = [
   { to: "/dashboard", label: "Dashboard", icon: Home },
@@ -34,8 +35,21 @@ const PRIMARY_NAV = [
 export function Sidebar({ onCloseMobile }) {
   const { user, unreadNotifications } = useAuth();
   const navigate = useNavigate();
+  const [photoDataUrl, setPhotoDataUrl] = useState(
+    () => profileService.getLocalPreferences(user?.id).photoDataUrl || ""
+  );
 
-  const prefs = profileService.getLocalPreferences(user?.id);
+  useEffect(() => {
+    setPhotoDataUrl(profileService.getLocalPreferences(user?.id).photoDataUrl || "");
+  }, [user?.id]);
+
+  useEffect(() => {
+    const sync = () => {
+      setPhotoDataUrl(profileService.getLocalPreferences(user?.id).photoDataUrl || "");
+    };
+    window.addEventListener(PROFILE_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, sync);
+  }, [user?.id]);
 
   const navLinkClass = ({ isActive }) =>
     `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
@@ -45,7 +59,7 @@ export function Sidebar({ onCloseMobile }) {
     }`;
 
   return (
-    <div className="flex h-full flex-col justify-between bg-white border-r border-[#EBEBEB] w-[240px] select-none">
+    <div className="tv-sidebar flex h-full flex-col justify-between bg-white border-r border-[#EBEBEB] w-[240px] select-none">
       <div className="p-3">
         {/* Workspace Header (Screenshot 45) */}
         <div className="flex items-center justify-between px-1.5 py-2 mb-3">
@@ -130,7 +144,7 @@ export function Sidebar({ onCloseMobile }) {
           aria-label="Open user profile"
           className="w-full flex items-center gap-2.5 rounded-xl border border-[#EBEBEB] bg-white px-2.5 py-2 shadow-2xs hover:bg-[#FAFAFA] transition-colors text-left cursor-pointer"
         >
-          <Avatar name={user?.full_name || user?.name} src={prefs.photoDataUrl} size="sm" />
+          <Avatar name={user?.full_name || user?.name} src={photoDataUrl} size="sm" />
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-[#171717] break-words whitespace-normal leading-snug">
               {user?.full_name || user?.name || user?.email}

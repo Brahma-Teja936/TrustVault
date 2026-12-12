@@ -51,7 +51,9 @@ def list_user_favourites(db, *, user: dict) -> list[dict]:
     doc_ids = [f["document_id"] for f in favs]
     docs_by_id = {
         d["_id"]: d
-        for d in db.documents.find({"_id": {"$in": doc_ids}, "deleted_at": None, "upload_status": "AVAILABLE"})
+        for d in db.documents.find(
+            {"_id": {"$in": doc_ids}, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        )
     }
     owner_ids = list({d["owner_id"] for d in docs_by_id.values()})
     owners_by_id = {
@@ -91,7 +93,9 @@ def add_favourite(
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
     allowed, status_code, reason = can_view_document(db, user, doc)
     if not allowed:
         if doc is not None:

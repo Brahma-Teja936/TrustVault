@@ -13,6 +13,7 @@ _DEFAULT_META = {
     "DOCUMENT_RESTORE": ("Deleted document restored", "Documents", "/documents"),
     "DOCUMENT_PERMANENTLY_DELETED": ("Document permanently deleted", "Documents", "/deleted-documents"),
     "PROFILE_UPDATED": ("Profile information updated", "Account Security", "/profile"),
+    "ACCOUNT_RESTORED": ("Account restored successfully", "Account Security", "/dashboard"),
     "SECURITY_QUESTIONS_CONFIGURED": ("Security questions configured", "Account Security", "/profile"),
     "SECURITY_QUESTIONS_UPDATED": ("Security questions updated", "Account Security", "/profile"),
     "PASSWORD_CHANGED": ("Password updated", "Account Security", "/profile"),

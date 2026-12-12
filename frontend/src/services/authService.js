@@ -98,4 +98,31 @@ export const authService = {
     setCsrfToken(null);
     return resp.data;
   },
+
+  async startAccountRecovery(email) {
+    const resp = await apiClient.post("/api/auth/account-recovery/start", { email });
+    return resp.data;
+  },
+
+  async verifyRecoveryPassword(payload) {
+    const resp = await apiClient.post("/api/auth/account-recovery/verify-password", payload);
+    return resp.data;
+  },
+
+  async setupRecoverySecurityQuestions(payload) {
+    const resp = await apiClient.post("/api/auth/account-recovery/setup-security-questions", payload);
+    return resp.data;
+  },
+
+  async completeAccountRecovery(payload) {
+    const resp = await apiClient.post("/api/auth/account-recovery/verify-security-questions", payload);
+    return resp.data;
+  },
+
+  async cancelAccountRecovery(recoveryToken) {
+    const resp = await apiClient.post("/api/auth/account-recovery/cancel", {
+      recovery_token: recoveryToken || "",
+    });
+    return resp.data;
+  },
 };

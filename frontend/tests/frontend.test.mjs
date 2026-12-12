@@ -169,3 +169,158 @@ test("Obsolete ChangePasswordPanel.jsx is removed (L-01) and Settings delete use
   assert.match(settingsJsx, /verification_method === "security_questions"/);
   assert.match(settingsJsx, /confirm_deletion:\s*true/);
 });
+
+test("LoginPage renders compact right-side panel with 5 concise features and Recover Deleted Account modal", () => {
+  const assetPath = path.join(
+    rootDir,
+    "frontend",
+    "src",
+    "assets",
+    "trustvault-login-security.jpg"
+  );
+  assert.equal(fs.existsSync(assetPath), true);
+
+  const loginJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "auth", "LoginPage.jsx"),
+    "utf8"
+  );
+  assert.match(loginJsx, /lg:grid-cols-\[minmax\(0,68fr\)_minmax\(0,32fr\)\]/);
+  assert.match(loginJsx, /lg:h-screen/);
+  assert.match(loginJsx, /rounded-none/);
+  assert.match(loginJsx, /Your Documents\. Your Control\./);
+  assert.match(loginJsx, /Secure Document Storage/);
+  assert.match(loginJsx, /Controlled File Sharing/);
+  assert.match(loginJsx, /Permission-Based Access/);
+  assert.match(loginJsx, /Instant Access Revocation/);
+  assert.match(loginJsx, /Tamper-Evident Audit Trail/);
+  assert.match(loginJsx, /Built for Privacy\. Designed for Security\./);
+  assert.match(loginJsx, /Recover Deleted Account/);
+  assert.match(loginJsx, /<AccountRecoveryModal/);
+
+  const recModalJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "security", "AccountRecoveryModal.jsx"),
+    "utf8"
+  );
+  assert.match(recModalJsx, /Recover Your Account/);
+  assert.match(recModalJsx, /Verify Your Previous Password/);
+  assert.match(recModalJsx, /Verify Your Identity/);
+  assert.match(recModalJsx, /Secure Your Account Before Recovery/);
+  assert.match(recModalJsx, /Security Questions Added Successfully/);
+  assert.match(recModalJsx, /Account Recovery Successful/);
+  assert.match(recModalJsx, /Go to Login/);
+});
+
+test("Settings renders full-width Search, black Profile Card, 5 even tabs, and zero right-side panel", () => {
+  const layoutJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "AppLayout.jsx"),
+    "utf8"
+  );
+  assert.match(layoutJsx, /isSettings/);
+
+  const settingsJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Settings.jsx"),
+    "utf8"
+  );
+  assert.match(settingsJsx, /Search settings\.\.\./);
+  assert.match(settingsJsx, /tv-profile-black-card/);
+  assert.match(settingsJsx, /bg-\[#000000\]/);
+  assert.match(settingsJsx, /Active Account/);
+  assert.match(settingsJsx, /Member since/);
+  assert.match(settingsJsx, /md:grid-cols-5/);
+  assert.match(settingsJsx, /useTheme\(\)/);
+  assert.match(settingsJsx, /Basic Settings/);
+  assert.match(settingsJsx, /Update Profile/);
+  assert.match(settingsJsx, /AnimatePresence/);
+  assert.equal(/ACCOUNT OVERVIEW|PROFILE CHECKLIST|Edit Profile/.test(settingsJsx), false);
+});
+
+test("Global ThemeProvider resolves Light/Dark/System without flash and syncs backend profile", async () => {
+  const { normalizeThemePreference, resolveEffectiveTheme } = await import(
+    "../src/utils/theme.js"
+  );
+  assert.equal(normalizeThemePreference("dark"), "Dark");
+  assert.equal(normalizeThemePreference("SYSTEM"), "System");
+  assert.equal(normalizeThemePreference("invalid"), "Light");
+
+  assert.equal(resolveEffectiveTheme("Light", true), "light");
+  assert.equal(resolveEffectiveTheme("Dark", false), "dark");
+  assert.equal(resolveEffectiveTheme("System", true), "dark");
+  assert.equal(resolveEffectiveTheme("System", false), "light");
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, "frontend", "index.html"), "utf8");
+  assert.match(indexHtml, /localStorage\.getItem\("tv_theme"\)/);
+
+  const appJsx = fs.readFileSync(path.join(rootDir, "frontend", "src", "App.jsx"), "utf8");
+  assert.match(appJsx, /<ThemeProvider>/);
+});
+
+test("GlobalHeader provides persistent NotificationDropdown, ProfileDropdown, ProfileModal, EditModal, and Logout ConfirmDialog", () => {
+  const layoutJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "AppLayout.jsx"),
+    "utf8"
+  );
+  assert.match(layoutJsx, /<GlobalHeader/);
+
+  const headerJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "GlobalHeader.jsx"),
+    "utf8"
+  );
+  assert.match(headerJsx, /<NotificationDropdown/);
+  assert.match(headerJsx, /<ProfileDropdown/);
+  assert.match(headerJsx, /<ProfileInformationModal/);
+  assert.match(headerJsx, /<EditProfileModal/);
+  assert.match(headerJsx, /Are you sure you want to sign out\?/);
+
+  const dropdownJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "ProfileDropdown.jsx"),
+    "utf8"
+  );
+  assert.match(dropdownJsx, /My Profile/);
+  assert.match(dropdownJsx, /Notifications/);
+  assert.match(dropdownJsx, /Settings/);
+  assert.match(dropdownJsx, /Sign Out/);
+
+  const profileModalJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "profile", "ProfileInformationModal.jsx"),
+    "utf8"
+  );
+  assert.match(profileModalJsx, /Member since/);
+  assert.match(profileModalJsx, /Account Type:/);
+  assert.match(profileModalJsx, /Edit Profile/);
+  assert.equal(/password_hash|csrf_token/.test(profileModalJsx), false);
+});
+
+test("Dashboard removes Sign Out button cleanly and adapts coloured cards/panels for Dark Mode", () => {
+  const dashboardJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Dashboard.jsx"),
+    "utf8"
+  );
+  assert.match(dashboardJsx, /Welcome back, \{displayName\}/);
+  assert.match(dashboardJsx, /Quick Upload Document/);
+  assert.equal(/Sign Out|Signing Out\.\.\./.test(dashboardJsx), false);
+
+  const statCardJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "dashboard", "StatCard.jsx"),
+    "utf8"
+  );
+  assert.match(statCardJsx, /useTheme/);
+  assert.match(statCardJsx, /#CBD2DE/);
+  assert.match(statCardJsx, /#F0F2F6/);
+  assert.match(statCardJsx, /#A1AAB8/);
+
+  const panelJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "dashboard", "DashboardPanel.jsx"),
+    "utf8"
+  );
+  assert.match(panelJsx, /useTheme/);
+  assert.match(panelJsx, /#CBD2DE/);
+  assert.match(panelJsx, /#B0B8C5/);
+
+  const tokensCss = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "styles", "tokens.css"),
+    "utf8"
+  );
+  assert.match(tokensCss, /--tv-text-primary:\s*#e2e6ed/i);
+  assert.match(tokensCss, /--tv-text-secondary:\s*#b0b8c5/i);
+  assert.match(tokensCss, /--tv-text-muted:\s*#8993a3/i);
+});

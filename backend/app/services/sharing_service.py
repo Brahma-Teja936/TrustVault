@@ -25,7 +25,9 @@ def share_document(
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
     allowed, status_code, reason = can_manage_document(db, actor, doc)
     if not allowed:
         if doc is not None:
@@ -170,7 +172,9 @@ def list_document_shares(
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
     allowed, status_code, reason = can_manage_document(db, actor, doc)
     if not allowed:
         return None, status_code, reason
@@ -194,7 +198,10 @@ def list_shares_sent(db, *, owner: dict) -> list[dict]:
         return []
     doc_ids = list({s["document_id"] for s in shares})
     rec_ids = list({s["recipient_id"] for s in shares})
-    docs = {d["_id"]: d for d in db.documents.find({"_id": {"$in": doc_ids}, "deleted_at": None})}
+    docs = {
+        d["_id"]: d
+        for d in db.documents.find({"_id": {"$in": doc_ids}, "deleted_at": None, "account_deleted_at": None})
+    }
     recs = {u["_id"]: u for u in db.users.find({"_id": {"$in": rec_ids}}, {"full_name": 1, "name": 1, "email": 1})}
     return [
         serialize_share(s, recipient=recs.get(s["recipient_id"]), document=docs.get(s["document_id"]))
@@ -211,7 +218,9 @@ def list_shares_received(db, *, recipient: dict) -> list[dict]:
     owner_ids = list({s["owner_id"] for s in shares})
     docs = {
         d["_id"]: d
-        for d in db.documents.find({"_id": {"$in": doc_ids}, "deleted_at": None, "upload_status": "AVAILABLE"})
+        for d in db.documents.find(
+            {"_id": {"$in": doc_ids}, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        )
     }
     owners = {u["_id"]: u for u in db.users.find({"_id": {"$in": owner_ids}}, {"full_name": 1, "name": 1, "email": 1})}
     return [
@@ -237,7 +246,14 @@ def update_share_permission(
     if share is None:
         return None, 404, "Share not found."
 
-    doc = db.documents.find_one({"_id": share["document_id"], "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {
+            "_id": share["document_id"],
+            "deleted_at": None,
+            "account_deleted_at": None,
+            "upload_status": "AVAILABLE",
+        }
+    )
     allowed, status_code, reason = can_manage_document(db, actor, doc)
     if not allowed:
         if doc is not None:
@@ -322,7 +338,7 @@ def revoke_share(
     if share is None:
         return None, 404, "Share not found."
 
-    doc = db.documents.find_one({"_id": share["document_id"], "deleted_at": None})
+    doc = db.documents.find_one({"_id": share["document_id"], "deleted_at": None, "account_deleted_at": None})
     allowed, status_code, reason = can_revoke_share(actor, doc, share)
     if not allowed:
         if doc is not None:
@@ -415,7 +431,9 @@ def bulk_share_document(
     if doc_oid is None:
         return None, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "upload_status": "AVAILABLE"})
+    doc = db.documents.find_one(
+        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    )
     allowed, status_code, reason = can_manage_document(db, actor, doc)
     if not allowed:
         if doc is not None:

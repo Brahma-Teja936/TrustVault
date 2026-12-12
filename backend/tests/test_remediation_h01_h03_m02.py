@@ -104,7 +104,24 @@ def test_h03_configured_sq_requires_both_answers_and_succeeds(app):
 
     with app.app_context():
         db = get_db()
-        # GridFS purged
+        from datetime import datetime, timedelta, timezone
+        from bson import ObjectId
+        from app.services.profile_service import permanently_delete_account
+
+        # Soft-delete blocks sessions immediately and retains GridFS for the 30-day recovery period
+        deleted_user = db.users.find_one({"_id": ObjectId(user["id"])})
+        assert deleted_user["account_status"] == "SOFT_DELETED"
+        assert db["fs.files"].count_documents({}) == 1
+
+        # After 30 days, permanent purge deletes GridFS binaries and preserves audit chain
+        db.users.update_one(
+            {"_id": ObjectId(user["id"])},
+            {"$set": {"deleted_at": datetime.now(timezone.utc) - timedelta(days=31)}},
+        )
+        ok_purge, purge_code, _ = permanently_delete_account(
+            db, user_id=ObjectId(user["id"]), enforce_30_day_grace=True
+        )
+        assert ok_purge is True and purge_code == 200
         assert db["fs.files"].count_documents({}) == 0
         assert db["fs.chunks"].count_documents({}) == 0
         # Audit records preserved & single ACCOUNT_DELETED logged
