@@ -58,9 +58,23 @@ export const authService = {
     return resp.data;
   },
 
+  async verifyCurrentPasswordForChange(currentPassword) {
+    const resp = await apiClient.post("/api/auth/change-password/verify-password", {
+      current_password: currentPassword,
+    });
+    return resp.data;
+  },
+
+  async verifySecurityAnswersForChange(payload) {
+    const resp = await apiClient.post("/api/auth/change-password/verify-answers", payload);
+    return resp.data;
+  },
+
   async changePassword(payload) {
     const resp = await apiClient.post("/api/auth/change-password", payload);
-    setCsrfToken(null);
+    if (resp.data?.csrf_token) {
+      setCsrfToken(resp.data.csrf_token);
+    }
     return resp.data;
   },
 
@@ -74,8 +88,14 @@ export const authService = {
     return resp.data;
   },
 
+  async cancelForgotPasswordRecovery(payload) {
+    const resp = await apiClient.post("/api/auth/forgot-password/cancel", payload);
+    return resp.data;
+  },
+
   async resetPassword(payload) {
     const resp = await apiClient.post("/api/auth/reset-password", payload);
+    setCsrfToken(null);
     return resp.data;
   },
 };

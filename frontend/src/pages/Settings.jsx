@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { SecurityQuestionsPanel } from "../components/security/SecurityQuestionsPanel";
-import { ChangePasswordPanel } from "../components/security/ChangePasswordPanel";
+import { PasswordManagementSection } from "../components/security/PasswordManagementSection";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -344,9 +344,9 @@ export function Settings() {
       {/* SECURITY TAB */}
       {activeTab === "security" && (
         <div className="space-y-5">
-          <SecurityQuestionsPanel />
+          <PasswordManagementSection />
 
-          <ChangePasswordPanel />
+          <SecurityQuestionsPanel />
 
           <div className="rounded-2xl border border-[#EBEBEB] bg-white p-7 shadow-2xs space-y-5">
             <h2 className="text-base font-semibold text-[#171717]">Session Security</h2>

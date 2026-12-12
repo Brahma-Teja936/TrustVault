@@ -3,6 +3,7 @@ from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
 from app.services.auth_service import verify_password
 from app.services.gridfs_service import delete_file_from_gridfs
+from app.services.notification_service import create_notification
 from app.utils.validators import utc_now, validate_name
 
 PROTECTED_PROFILE_FIELDS = frozenset(
@@ -65,6 +66,12 @@ def update_profile(
         target_user_id=user["_id"],
         request_id=request_id,
         details={"updated_fields": sorted(k for k in updates if k != "updated_at")},
+    )
+    create_notification(
+        db,
+        recipient_id=user["_id"],
+        notif_type="PROFILE_UPDATED",
+        message="Your TrustVault profile information was updated.",
     )
     return serialize_user(updated_user), 200, None
 

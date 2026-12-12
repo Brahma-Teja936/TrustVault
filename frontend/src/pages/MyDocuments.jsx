@@ -108,7 +108,7 @@ export function MyDocuments() {
     <div className="space-y-5">
       <PageHeader
         title="My Documents"
-        description="Private documents stored in encrypted Amazon S3. Manage access and sharing per file."
+        description="Private documents stored in MongoDB GridFS (fs.files / fs.chunks) and served strictly through Flask authorization."
         actions={
           <Link to="/upload">
             <Button>
@@ -184,7 +184,7 @@ export function MyDocuments() {
           title={docs.length === 0 ? "No documents uploaded yet" : "No matching documents"}
           description={
             docs.length === 0
-              ? "Upload a confidential document to store it privately in S3."
+              ? "Upload a confidential document to store it privately in MongoDB GridFS."
               : "Try adjusting your search query or filters."
           }
           action={

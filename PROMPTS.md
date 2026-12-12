@@ -261,3 +261,16 @@ User requested:
 - Added `favourites` collection & unique `(user_id, document_id)` index, `favourite_service.py`, `favourite_routes.py`, `FavouriteButton.jsx`, `Favourites.jsx`, plus `/api/documents/<id>/share/bulk` and `/api/documents/<id>/shares/bulk-revoke`, `MultiUserSharePanel.jsx`, `ShareDocumentModal.jsx`, and bulk-revoke UI in `ManageSharing.jsx`.
 - Updated `delete_document`, `restore_deleted_document`, `permanently_delete_document`, `can_manage_deleted_document` (owner or authorized `ADMIN`), and `DeletedDocuments.jsx` for true soft-delete + always-private restore + permanent purge.
 - Verified with isolated `pytest` (`32 passed in 5.37s`, `82%` coverage), real MongoDB Atlas (`test_deleted_documents.py` + `test_gridfs.py`: `6 passed in 144.75s`; `test_favourites_and_bulk_sharing.py`: `2 passed in 87.48s`), `npm --prefix frontend run build` (`✓ built in 19.73s`), and live Vite + Flask + Atlas E2E (`LIVE_ENHANCEMENT_E2E_PASSED`).
+
+
+---
+
+## Entry 14 — 2026-12-12 — Security Questions Customization, Final Audit Fixes & Notification Isolation
+
+### Prompt Summary
+User requested (1) replacing legacy 2-predefined security questions with 1 predefined (from 10) + 1 custom user-defined security question integrated with Change Password & Forgot Password (zero email OTP, 3-strike / 15-min lockout), and (2) resolving remaining audit findings: notification API/event synchronization, full notification management (`unread`, `read-all`, single/bulk/clear-read/delete-all) strictly isolated from permanent `audit_logs`, `AuditLogs.jsx` action filter sync, removal of remaining S3 strings, mobile cards in `ManageSharing.jsx`, centralized Axios `401` session handling, Render single-worker rate-limit alignment, and updated README/test metrics.
+
+### Verification Performed
+- `python -m pytest --cov=app --cov-report=term-missing -v`: **40 passed in 4.53s** (`83%` statement coverage), including `test_security_questions_and_passwords.py` and `test_notifications_and_audit_isolation.py` proving notification deletion never alters `audit_logs` or audit chain integrity.
+- `npm --prefix frontend test`: **5 passed**.
+- `npm --prefix frontend run build`: Vite production bundle succeeded.

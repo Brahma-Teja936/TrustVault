@@ -154,6 +154,13 @@ def upload_document(
         doc_record["file_id"] = file_id
         doc_record["upload_status"] = "AVAILABLE"
         doc_record["updated_at"] = final_ts
+        create_notification(
+            db,
+            recipient_id=owner["_id"],
+            notif_type="DOCUMENT_UPLOADED",
+            message=f"Your document '{validated['original_filename']}' was uploaded privately to MongoDB GridFS.",
+            related_document_id=doc_record["_id"],
+        )
         return doc_record, None, 201
     except Exception:
         cleaned = delete_file_from_gridfs(db, file_id, bucket_name=bucket_name) if file_id else True
@@ -340,6 +347,18 @@ def stream_document_response(
         grid_stream.close()
         return None, 500, "Audit logging failed; access denied."
 
+    if reason != "owner":
+        verb = "downloaded" if mode == "download" else "viewed"
+        actor_label = user.get("full_name") or user.get("name") or user.get("email") or "A shared recipient"
+        create_notification(
+            db,
+            recipient_id=doc["owner_id"],
+            notif_type=audit_action,
+            message=f"Your document {doc['original_filename']} was successfully {verb} by a shared recipient.",
+            related_document_id=doc["_id"],
+            actor_name=actor_label,
+        )
+
     safe_name = doc["original_filename"].replace('"', "_")
 
     if mode == "view" and doc["file_extension"] not in INLINE_VIEWABLE_EXTENSIONS:
@@ -452,6 +471,14 @@ def delete_document(
             },
             session=session,
         )
+        create_notification(
+            db,
+            recipient_id=doc["owner_id"],
+            notif_type="DOCUMENT_DELETED",
+            message=f"Document '{doc['original_filename']}' was moved to Deleted Documents.",
+            related_document_id=doc["_id"],
+            session=session,
+        )
 
         # Record separate audit event(s) for invalidated sharing permissions
         for share in active_shares:
@@ -475,7 +502,8 @@ def delete_document(
                 db,
                 recipient_id=share["recipient_id"],
                 notif_type="ACCESS_REVOKED",
-                message=f"Your access to '{doc['original_filename']}' ended because the owner deleted the document.",
+                title="Shared document unavailable",
+                message=f"Previously shared document '{doc['original_filename']}' became unavailable because its owner deleted it.",
                 related_document_id=doc["_id"],
                 session=session,
             )
@@ -625,6 +653,14 @@ def restore_deleted_document(
             },
             session=session,
         )
+        create_notification(
+            db,
+            recipient_id=doc["owner_id"],
+            notif_type="DOCUMENT_RESTORE",
+            message=f"Deleted document '{doc['original_filename']}' was restored as private. Previous sharing permissions were removed.",
+            related_document_id=doc["_id"],
+            session=session,
+        )
         return True
 
     restored = run_in_transaction(client, _commit_restore)
@@ -707,6 +743,14 @@ def permanently_delete_document(
                 "gridfs_deleted": gridfs_deleted,
                 "access_basis": reason,
             },
+            session=session,
+        )
+        create_notification(
+            db,
+            recipient_id=doc["owner_id"],
+            notif_type="DOCUMENT_PERMANENTLY_DELETED",
+            message=f"Document '{doc['original_filename']}' was permanently deleted from TrustVault.",
+            related_document_id=doc["_id"],
             session=session,
         )
         return True

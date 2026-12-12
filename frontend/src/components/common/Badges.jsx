@@ -99,6 +99,7 @@ const ACTION_BADGE_MAP = {
   DOCUMENT_UNFAVOURITED: { label: "Unfavourited", cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]" },
   BULK_DOCUMENT_SHARED: { label: "Bulk Share", cls: "bg-[#FFF2F0] text-rose-800 border-[#F1C5D8]" },
   BULK_ACCESS_REVOKED: { label: "Bulk Revoke", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  ACCESS_DENIED: { label: "Access Denied", cls: "bg-rose-50 text-rose-700 border-rose-200" },
   PROFILE_UPDATED: { label: "Profile Updated", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
   ACCOUNT_DELETED: { label: "Account Deleted", cls: "bg-rose-50 text-rose-800 border-rose-200" },
   SECURITY_QUESTIONS_CONFIGURED: { label: "Security Questions Set", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },

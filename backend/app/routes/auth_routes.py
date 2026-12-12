@@ -8,16 +8,20 @@ from app.middleware.authentication import login_required
 from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
 from app.services.auth_service import authenticate_user, bootstrap_admin, create_user
+from app.services.notification_service import create_notification
 from app.services.security_question_service import (
     PREDEFINED_SECURITY_QUESTIONS,
+    cancel_forgot_password_recovery,
     change_password_with_security_questions,
     complete_forgot_password_reset,
     get_security_question_status,
     setup_security_questions,
     start_forgot_password_recovery,
     update_security_questions,
+    verify_current_password_for_change,
     verify_existing_manage_credentials,
     verify_recovery_security_answers,
+    verify_security_answers_for_change,
 )
 from app.utils.responses import error_response, ok_response
 from app.utils.validators import require_json_dict, utc_now
@@ -126,9 +130,33 @@ def login():
         current_app.session_interface.regenerate(session)
 
     now = utc_now()
-    db.users.update_one({"_id": user["_id"]}, {"$set": {"last_login": now, "updated_at": now}})
+    req_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+    req_ua = (request.headers.get("User-Agent") or "")[:200]
+    prev_login = user.get("last_login")
+    prev_ip = user.get("last_login_ip")
+    prev_ua = user.get("last_login_ua")
+
+    db.users.update_one(
+        {"_id": user["_id"]},
+        {
+            "$set": {
+                "last_login": now,
+                "last_login_ip": req_ip,
+                "last_login_ua": req_ua,
+                "updated_at": now,
+            }
+        },
+    )
     user["last_login"] = now
     user["updated_at"] = now
+
+    if prev_login is not None and (req_ip != prev_ip or req_ua != prev_ua):
+        create_notification(
+            db,
+            recipient_id=user["_id"],
+            notif_type="NEW_LOGIN_DETECTED",
+            message="A new sign-in to your TrustVault account was detected from a different session or device.",
+        )
 
     record_event(
         db,
@@ -344,6 +372,41 @@ def update_security_questions_route():
     )
 
 
+@auth_bp.post("/change-password/verify-password")
+@login_required
+@limiter.limit("10 per minute")
+def verify_change_password_step1_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    ok, status_code, v_err = verify_current_password_for_change(
+        g.current_user,
+        current_password=data.get("current_password"),
+    )
+    if not ok:
+        return error_response(v_err, status_code)
+    return ok_response(data={"verified": True}, message="Current password verified.", verified=True)
+
+
+@auth_bp.post("/change-password/verify-answers")
+@login_required
+@limiter.limit("10 per minute")
+def verify_change_password_step2_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    ok, status_code, v_err = verify_security_answers_for_change(
+        g.current_user,
+        predefined_answer_raw=data.get("predefined_answer"),
+        custom_answer_raw=data.get("custom_answer"),
+    )
+    if not ok:
+        return error_response(v_err, status_code)
+    return ok_response(data={"verified": True}, message="Security answers verified.", verified=True)
+
+
 @auth_bp.post("/change-password")
 @login_required
 @limiter.limit("10 per minute")
@@ -356,7 +419,7 @@ def change_password_route():
     if db is None:
         return error_response("Database unavailable.", 503)
 
-    ok, status_code, msg = change_password_with_security_questions(
+    ok, status_code, msg, new_session_version = change_password_with_security_questions(
         db,
         user=g.current_user,
         current_password=data.get("current_password"),
@@ -369,8 +432,17 @@ def change_password_route():
     if not ok:
         return error_response(msg, status_code)
 
-    session.clear()
-    return ok_response(message=msg)
+    # Keep the current browser session authenticated, rotate its session ID,
+    # and advance its session_version so all OTHER active sessions are revoked.
+    session.pop("sq_manage_verified_at", None)
+    session.pop("sq_manage_user_id", None)
+    session.permanent = True
+    session["user_id"] = str(g.current_user["_id"])
+    session["session_version"] = int(new_session_version)
+    if hasattr(current_app.session_interface, "regenerate"):
+        current_app.session_interface.regenerate(session)
+    csrf_tok = generate_csrf()
+    return ok_response(data={"csrf_token": csrf_tok}, message=msg, csrf_token=csrf_tok)
 
 
 @auth_bp.post("/forgot-password")
@@ -407,12 +479,33 @@ def verify_forgot_password_route():
         email_raw=data.get("email"),
         predefined_answer_raw=data.get("predefined_answer"),
         custom_answer_raw=data.get("custom_answer"),
+        challenge_id=data.get("challenge_id"),
         request_id=getattr(g, "request_id", None),
     )
     if v_err:
         return error_response(v_err, status_code, **_safe_top_level(payload, "success", "error", "message"))
     top_level = _safe_top_level(payload, "data", "message", "status_code", "success")
     return ok_response(data=payload, message="Security answers verified.", **top_level)
+
+
+@auth_bp.post("/forgot-password/cancel")
+@limiter.limit("15 per minute")
+def cancel_forgot_password_route():
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload = cancel_forgot_password_recovery(
+        db,
+        email_raw=data.get("email"),
+        reset_token=data.get("reset_token"),
+        challenge_id=data.get("challenge_id"),
+    )
+    return ok_response(data=payload, message="Password recovery cancelled.", cancelled=True)
 
 
 @auth_bp.post("/reset-password")
@@ -437,4 +530,7 @@ def reset_password_route():
     )
     if not ok:
         return error_response(msg, status_code)
-    return ok_response(message=msg)
+    if session.get("user_id"):
+        session.clear()
+    csrf_tok = generate_csrf()
+    return ok_response(data={"csrf_token": csrf_tok}, message=msg, csrf_token=csrf_tok)

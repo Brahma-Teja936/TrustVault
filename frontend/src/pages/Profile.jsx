@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useAuth } from "../context/AuthContext";
@@ -11,7 +12,7 @@ import { FormInput, FormSelect } from "../components/common/FormControls";
 import { StatusBadge } from "../components/common/Badges";
 import { Tabs } from "../components/common/Tabs";
 import { SecurityQuestionsPanel } from "../components/security/SecurityQuestionsPanel";
-import { ChangePasswordPanel } from "../components/security/ChangePasswordPanel";
+import { PasswordManagementSection } from "../components/security/PasswordManagementSection";
 import { formatDateTime, extractErrorMessage } from "../utils/format";
 
 const PROFILE_TABS = [
@@ -29,10 +30,19 @@ const STATES_BY_COUNTRY = {
 
 export function Profile() {
   const { user, updateUser } = useAuth();
+  const location = useLocation();
   const toast = useToast();
   const fileInputRef = useRef(null);
   const [photoUrl, setPhotoUrl] = useState("");
-  const [activeTab, setActiveTab] = useState("basic");
+  const [activeTab, setActiveTab] = useState(
+    location.state?.initialTab === "security" ? "security" : "basic"
+  );
+
+  useEffect(() => {
+    if (location.state?.initialTab === "security") {
+      setActiveTab("security");
+    }
+  }, [location.state?.initialTab]);
 
   const {
     register,
@@ -120,8 +130,8 @@ export function Profile() {
 
       {activeTab === "security" ? (
         <div className="space-y-5">
+          <PasswordManagementSection />
           <SecurityQuestionsPanel />
-          <ChangePasswordPanel />
         </div>
       ) : (
         /* Reference Screenshot 46 Profile Information Card */

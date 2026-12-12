@@ -4,7 +4,9 @@ services:
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn wsgi:app --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    # Single-worker multi-thread mode keeps in-memory Flask-Limiter counters shared across requests on Free tier.
+    # If scaling to --workers 2+, set RATELIMIT_STORAGE_URI to a shared Redis (rediss://...) instance.
+    startCommand: gunicorn wsgi:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
     healthCheckPath: /api/health
     envVars:
       - key: FLASK_ENV
@@ -25,6 +27,8 @@ services:
         value: trustvault
       - key: MAX_CONTENT_LENGTH
         value: "10485760"
+      - key: RATELIMIT_STORAGE_URI
+        value: memory://
       - key: ADMIN_BOOTSTRAP_SECRET
         sync: false
       - key: AUDIT_SIGNING_KEY_REFERENCE

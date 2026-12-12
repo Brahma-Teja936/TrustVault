@@ -5,7 +5,9 @@ export function ConfirmDialog({
   open,
   title,
   message,
+  description,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   confirmVariant = "danger",
   loading = false,
   onConfirm,
@@ -29,12 +31,14 @@ export function ConfirmDialog({
             <h3 id="confirm-dialog-title" className="text-base font-semibold text-[#171717]">
               {title}
             </h3>
-            <p className="mt-1.5 text-sm text-[#6B7280] leading-relaxed">{message}</p>
+            <p className="mt-1.5 text-sm text-[#6B7280] leading-relaxed">
+              {message || description}
+            </p>
           </div>
         </div>
         <div className="mt-6 flex justify-end gap-2.5">
           <Button variant="outline" disabled={loading} onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </Button>
           <Button variant={confirmVariant} disabled={loading} onClick={onConfirm}>
             {loading ? "Processing..." : confirmLabel}

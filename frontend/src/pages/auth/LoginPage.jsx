@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -14,6 +14,14 @@ export function LoginPage() {
   const { user, login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const rawNext = searchParams.get("next") || location.state?.from?.pathname || "/dashboard";
+  const nextDestination =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") && !rawNext.startsWith("/login")
+      ? rawNext
+      : "/dashboard";
 
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
@@ -28,7 +36,7 @@ export function LoginPage() {
   });
 
   if (user) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to={nextDestination} replace />;
   }
 
   const onSubmit = async (values) => {
@@ -36,7 +44,7 @@ export function LoginPage() {
     try {
       await login(values.email, values.password);
       toast.success("Welcome back to TrustVault.");
-      navigate("/dashboard");
+      navigate(nextDestination, { replace: true });
     } catch (err) {
       setServerError(extractErrorMessage(err, "Invalid email or password."));
     }

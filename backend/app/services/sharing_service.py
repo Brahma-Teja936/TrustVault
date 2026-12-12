@@ -92,8 +92,9 @@ def share_document(
                 db,
                 recipient_id=recipient["_id"],
                 notif_type="PERMISSION_CHANGED",
-                message=f"Your permission for '{doc['original_filename']}' was updated to {permission}.",
+                message=f"Your access to {doc['original_filename']} was changed from {old_perm} to {permission}.",
                 related_document_id=doc["_id"],
+                actor_name=actor.get("full_name") or actor.get("email"),
                 session=session,
             )
 
@@ -129,12 +130,24 @@ def share_document(
             details={"permission": permission, "share_id": str(share_doc["_id"])},
             session=session,
         )
+        actor_label = actor.get("full_name") or actor.get("name") or actor.get("email") or "A colleague"
+        recipient_label = recipient.get("full_name") or recipient.get("name") or recipient.get("email")
         create_notification(
             db,
             recipient_id=recipient["_id"],
             notif_type="DOCUMENT_SHARED",
-            message=f"{actor.get('full_name') or actor.get('email')} shared '{doc['original_filename']}' with you ({permission}).",
+            message=f"{actor_label} shared {doc['original_filename']} with you and granted {permission} access.",
             related_document_id=doc["_id"],
+            actor_name=actor_label,
+            session=session,
+        )
+        create_notification(
+            db,
+            recipient_id=doc["owner_id"],
+            notif_type="DOCUMENT_SHARED_BY_OWNER",
+            message=f"Your document {doc['original_filename']} was shared with {recipient_label} ({permission} access).",
+            related_document_id=doc["_id"],
+            actor_name=recipient_label,
             session=session,
         )
 
@@ -278,8 +291,9 @@ def update_share_permission(
             db,
             recipient_id=share["recipient_id"],
             notif_type="PERMISSION_CHANGED",
-            message=f"Your permission for '{doc['original_filename']}' was changed to {new_permission}.",
+            message=f"Your access to {doc['original_filename']} was changed from {old_perm} to {new_permission}.",
             related_document_id=doc["_id"],
+            actor_name=actor.get("full_name") or actor.get("email"),
             session=session,
         )
 
@@ -368,8 +382,9 @@ def revoke_share(
             db,
             recipient_id=share["recipient_id"],
             notif_type="ACCESS_REVOKED",
-            message=f"Your access to '{doc['original_filename']}' was revoked.",
+            message=f"Your access to {doc['original_filename']} has been revoked by its owner.",
             related_document_id=doc["_id"],
+            actor_name=actor.get("full_name") or actor.get("email"),
             session=session,
         )
         return updated

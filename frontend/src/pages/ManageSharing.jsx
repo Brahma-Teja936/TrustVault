@@ -118,9 +118,9 @@ export function ManageSharing() {
         <Link to={`/documents/${id}`} className="rounded-lg p-1.5 text-[#525252] hover:bg-white border border-transparent hover:border-[#EBEBEB]">
           <ArrowLeft className="w-4 h-4" />
         </Link>
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-[#171717] tracking-tight">Manage Sharing & Permissions</h1>
-          <p className="text-sm text-[#6B7280]">{doc?.original_filename || "Confidential document"}</p>
+          <p className="text-sm text-[#6B7280] break-words">{doc?.original_filename || "Confidential document"}</p>
         </div>
       </div>
 
@@ -160,7 +160,8 @@ export function ManageSharing() {
           />
         ) : (
           <div className="rounded-2xl border border-[#EBEBEB] bg-white overflow-hidden shadow-2xs">
-            <div className="overflow-x-auto">
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
               <table className="min-w-full divide-y divide-[#EBEBEB] text-sm">
                 <thead className="bg-[#FAFAFA] text-left text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
                   <tr>
@@ -197,11 +198,11 @@ export function ManageSharing() {
                           />
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
                             <Avatar name={share.recipient?.name || share.recipient?.email} size="sm" />
-                            <div>
-                              <p className="font-medium text-[#171717]">{share.recipient?.name}</p>
-                              <p className="text-xs text-[#6B7280]">{share.recipient?.email}</p>
+                            <div className="min-w-0">
+                              <p className="font-medium text-[#171717] break-words">{share.recipient?.name}</p>
+                              <p className="text-xs text-[#6B7280] break-all">{share.recipient?.email}</p>
                             </div>
                           </div>
                         </td>
@@ -243,6 +244,88 @@ export function ManageSharing() {
                   })}
                 </tbody>
               </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-[#EBEBEB]">
+              {activeShares.length > 0 && (
+                <div className="flex items-center justify-between px-4 py-3 bg-[#FAFAFA] text-xs font-medium text-[#171717]">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all active shares mobile"
+                      checked={allActiveSelected}
+                      onChange={toggleSelectAllActive}
+                      className="h-4 w-4 accent-[#171717] rounded"
+                    />
+                    Select all active ({activeShares.length})
+                  </label>
+                </div>
+              )}
+              {shares.map((share) => {
+                const isActive = share.status === "ACTIVE";
+                return (
+                  <div key={share.id} className="p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select mobile ${share.recipient?.email}`}
+                          disabled={!isActive}
+                          checked={selectedShareIds.includes(share.id)}
+                          onChange={() => toggleSelectShare(share.id)}
+                          className="mt-1 h-4 w-4 accent-[#171717] rounded disabled:opacity-30 shrink-0"
+                        />
+                        <Avatar name={share.recipient?.name || share.recipient?.email} size="sm" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-[#171717] break-words">
+                            {share.recipient?.name}
+                          </p>
+                          <p className="text-xs text-[#6B7280] break-all">
+                            {share.recipient?.email}
+                          </p>
+                        </div>
+                      </div>
+                      <StatusBadge status={share.status} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs pl-6">
+                      <div>
+                        <span className="text-[#737373] mr-1.5">Permission:</span>
+                        {isActive ? (
+                          <select
+                            aria-label={`Mobile permission for ${share.recipient?.email}`}
+                            value={share.permission}
+                            onChange={(e) => handlePermissionUpdate(share, e.target.value)}
+                            className="rounded-lg border border-[#E2E2E2] bg-white px-2.5 py-1 text-xs font-medium text-[#171717]"
+                          >
+                            <option value="VIEW">VIEW</option>
+                            <option value="DOWNLOAD">DOWNLOAD</option>
+                          </select>
+                        ) : (
+                          <PermissionBadge permission={share.permission} />
+                        )}
+                      </div>
+                      <span className="text-[11px] text-[#6B7280]">
+                        Shared {formatDateTime(share.created_at)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-end pl-6">
+                      {isActive ? (
+                        <Button variant="dangerSoft" size="sm" onClick={() => setRevokeTarget(share)}>
+                          <Ban className="w-3.5 h-3.5" />
+                          Revoke Access
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-[#9CA3AF]">
+                          Revoked {formatDateTime(share.revoked_at)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

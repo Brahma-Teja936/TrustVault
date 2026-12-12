@@ -285,6 +285,8 @@ def update_security_questions(
             {"$set": {"security_questions": new_sq, "updated_at": now}},
             session=session,
         )
+        pre_changed = pre_id != existing_sq.get("predefined_id")
+        custom_changed = clean_custom_q != existing_sq.get("custom_question")
         record_event(
             db,
             action="SECURITY_QUESTIONS_UPDATED",
@@ -294,22 +296,66 @@ def update_security_questions(
             target_user_id=user["_id"],
             request_id=request_id,
             details={
-                "predefined_changed": pre_id != existing_sq.get("predefined_id"),
-                "custom_changed": clean_custom_q != existing_sq.get("custom_question"),
+                "predefined_changed": pre_changed,
+                "custom_changed": custom_changed,
             },
             session=session,
         )
+        if pre_changed and custom_changed:
+            sq_msg = "Both your predefined and custom security questions were updated."
+        elif pre_changed:
+            sq_msg = "Your predefined security question was changed."
+        elif custom_changed:
+            sq_msg = "Your custom security question was changed."
+        else:
+            sq_msg = "Your security questions were successfully updated."
         create_notification(
             db,
             recipient_id=user["_id"],
             notif_type="SECURITY_QUESTIONS_UPDATED",
-            message="Your TrustVault security questions were updated.",
+            message=sq_msg,
             session=session,
         )
 
     run_in_transaction(client, _commit)
     updated_user = db.users.find_one({"_id": user["_id"]})
     return get_security_question_status(updated_user), 200, None
+
+
+def verify_current_password_for_change(
+    user: dict,
+    *,
+    current_password: str,
+) -> tuple[bool, int, str | None]:
+    """Verify authenticated user's current password for Step 1 of Update Password."""
+    if not is_v2_configured(user):
+        return False, 400, "Please configure your security questions before updating your password."
+    if not isinstance(current_password, str) or not current_password:
+        return False, 400, "Current password is required."
+    if not verify_password(current_password, user.get("password_hash", "")):
+        return False, 403, "Current password is incorrect."
+    return True, 200, None
+
+
+def verify_security_answers_for_change(
+    user: dict,
+    *,
+    predefined_answer_raw: str,
+    custom_answer_raw: str,
+) -> tuple[bool, int, str | None]:
+    """Verify both configured security answers for Step 2 of Update Password."""
+    if not is_v2_configured(user):
+        return False, 400, "Please configure your security questions before updating your password."
+    ans1, err1 = normalize_security_answer(predefined_answer_raw)
+    ans2, err2 = normalize_security_answer(custom_answer_raw)
+    if err1 or err2:
+        return False, 400, "Both security question answers are required."
+    sq = user["security_questions"]
+    a1_ok = verify_password(ans1, sq.get("predefined_answer_hash", ""))
+    a2_ok = verify_password(ans2, sq.get("custom_answer_hash", ""))
+    if not (a1_ok and a2_ok):
+        return False, 403, "One or both security answers are incorrect."
+    return True, 200, None
 
 
 def change_password_with_security_questions(
@@ -322,7 +368,7 @@ def change_password_with_security_questions(
     new_password: str,
     confirm_password: str | None = None,
     request_id: str | None = None,
-) -> tuple[bool, int, str]:
+) -> tuple[bool, int, str, int | None]:
     """Change authenticated user's password after verifying password + BOTH security answers."""
     record_event(
         db,
@@ -345,7 +391,7 @@ def change_password_with_security_questions(
             request_id=request_id,
             details={"reason": "security_questions_not_configured"},
         )
-        return False, 400, "Please configure your security questions before changing your password."
+        return False, 400, "Please configure your security questions before changing your password.", None
 
     if confirm_password is not None and new_password != confirm_password:
         record_event(
@@ -358,7 +404,7 @@ def change_password_with_security_questions(
             request_id=request_id,
             details={"reason": "password_confirmation_mismatch"},
         )
-        return False, 400, "New passwords do not match."
+        return False, 400, "New passwords do not match.", None
 
     pw_err = validate_password(new_password)
     if pw_err:
@@ -372,9 +418,9 @@ def change_password_with_security_questions(
             request_id=request_id,
             details={"reason": "password_policy_failed"},
         )
-        return False, 400, pw_err
+        return False, 400, pw_err, None
 
-    ok, _, verify_err = verify_existing_manage_credentials(
+    ok, _, _ = verify_existing_manage_credentials(
         user,
         current_password=current_password,
         predefined_answer_raw=predefined_answer_raw,
@@ -391,19 +437,20 @@ def change_password_with_security_questions(
             request_id=request_id,
             details={"reason": "invalid_credentials_or_security_answers"},
         )
-        return False, 403, "Verification failed. Check your current password and security answers."
+        return False, 403, "Verification failed. Check your current password and security answers.", None
 
     now = utc_now()
     new_hash = hash_password(new_password)
     client = get_client()
 
     def _commit(session):
-        db.users.update_one(
+        updated = db.users.find_one_and_update(
             {"_id": user["_id"]},
             {
                 "$set": {"password_hash": new_hash, "password_updated_at": now, "updated_at": now},
                 "$inc": {"session_version": 1},
             },
+            return_document=ReturnDocument.AFTER,
             session=session,
         )
         record_event(
@@ -414,19 +461,20 @@ def change_password_with_security_questions(
             actor_role=user.get("role", "USER"),
             target_user_id=user["_id"],
             request_id=request_id,
-            details={"sessions_invalidated": True},
+            details={"other_sessions_invalidated": True, "current_session_preserved": True},
             session=session,
         )
         create_notification(
             db,
             recipient_id=user["_id"],
             notif_type="PASSWORD_CHANGED",
-            message="Your TrustVault password was changed and active sessions were signed out.",
+            message="Your TrustVault password was successfully updated and all other active sessions were signed out.",
             session=session,
         )
+        return int((updated or {}).get("session_version", int(user.get("session_version", 1)) + 1))
 
-    run_in_transaction(client, _commit)
-    return True, 200, "Password changed successfully. Please sign in again."
+    new_version = run_in_transaction(client, _commit)
+    return True, 200, "Your password has been updated successfully.", new_version
 
 
 def start_forgot_password_recovery(db, *, email_raw: str) -> tuple[dict, int, str | None]:
@@ -458,11 +506,25 @@ def start_forgot_password_recovery(db, *, email_raw: str) -> tuple[dict, int, st
             "Password recovery is temporarily locked for 15 minutes after 3 incorrect security answer attempts.",
         )
 
+    challenge_id = secrets.token_urlsafe(24)
+    challenge_hash = _hash_token(challenge_id)
+    db.users.update_one(
+        {"_id": user["_id"]},
+        {
+            "$set": {
+                "recovery_challenge_hash": challenge_hash,
+                "recovery_challenge_expires_at": now + timedelta(minutes=10),
+                "updated_at": now,
+            }
+        },
+    )
+
     sq = user["security_questions"]
     return (
         {
             "eligible": True,
             "locked": False,
+            "challenge_id": challenge_id,
             "questions": {
                 "predefined_question": sq["predefined_question"],
                 "custom_question": sq["custom_question"],
@@ -480,6 +542,7 @@ def verify_recovery_security_answers(
     email_raw: str,
     predefined_answer_raw: str,
     custom_answer_raw: str,
+    challenge_id: str | None = None,
     request_id: str | None = None,
 ) -> tuple[dict | None, int, str | None]:
     """
@@ -516,6 +579,19 @@ def verify_recovery_security_answers(
             {"$set": {"recovery_failed_attempts": 0, "recovery_locked_until": None}},
         )
 
+    if challenge_id is not None:
+        stored_challenge_hash = user.get("recovery_challenge_hash") or ""
+        challenge_exp = _ensure_utc(user.get("recovery_challenge_expires_at"))
+        if (
+            not isinstance(challenge_id, str)
+            or not challenge_id.strip()
+            or not stored_challenge_hash
+            or not challenge_exp
+            or challenge_exp <= now
+            or not hmac.compare_digest(_hash_token(challenge_id.strip()), stored_challenge_hash)
+        ):
+            return None, 403, "Recovery session was cancelled or expired. Please start again."
+
     sq = user["security_questions"]
     a1_ok = verify_password(ans1, sq.get("predefined_answer_hash", ""))
     a2_ok = verify_password(ans2, sq.get("custom_answer_hash", ""))
@@ -548,6 +624,8 @@ def verify_recovery_security_answers(
                         "recovery_verified": False,
                         "recovery_reset_token_hash": None,
                         "recovery_reset_expires_at": None,
+                        "recovery_challenge_hash": None,
+                        "recovery_challenge_expires_at": None,
                     }
                 },
             )
@@ -592,6 +670,8 @@ def verify_recovery_security_answers(
                 "recovery_verified": True,
                 "recovery_reset_token_hash": token_hash,
                 "recovery_reset_expires_at": expires_at,
+                "recovery_challenge_hash": None,
+                "recovery_challenge_expires_at": None,
                 "updated_at": now,
             }
         },
@@ -661,6 +741,8 @@ def complete_forgot_password_reset(
                     "recovery_verified": False,
                     "recovery_reset_token_hash": None,
                     "recovery_reset_expires_at": None,
+                    "recovery_challenge_hash": None,
+                    "recovery_challenge_expires_at": None,
                     "recovery_failed_attempts": 0,
                     "recovery_locked_until": None,
                 },
@@ -695,4 +777,43 @@ def complete_forgot_password_reset(
     ok = run_in_transaction(client, _commit)
     if not ok:
         return False, 403, "Recovery session already used or expired."
-    return True, 200, "Password reset successfully. Please sign in with your new password."
+    return True, 200, "Your password has been reset successfully. Please sign in using your new password."
+
+
+def cancel_forgot_password_recovery(
+    db,
+    *,
+    email_raw: str | None = None,
+    reset_token: str | None = None,
+    challenge_id: str | None = None,
+) -> dict:
+    """
+    Invalidate active forgot-password verification/challenge tokens on backend cancellation.
+    Preserves any active lockout/attempt counters and never discloses unregistered emails.
+    """
+    now = utc_now()
+    query = None
+    if isinstance(email_raw, str) and email_raw.strip():
+        clean_email, email_err = validate_email(email_raw)
+        if not email_err and clean_email:
+            query = {"email": clean_email}
+    if query is None and isinstance(reset_token, str) and reset_token.strip():
+        query = {"recovery_reset_token_hash": _hash_token(reset_token.strip())}
+    if query is None and isinstance(challenge_id, str) and challenge_id.strip():
+        query = {"recovery_challenge_hash": _hash_token(challenge_id.strip())}
+
+    if query is not None:
+        db.users.update_one(
+            query,
+            {
+                "$set": {
+                    "recovery_verified": False,
+                    "recovery_reset_token_hash": None,
+                    "recovery_reset_expires_at": None,
+                    "recovery_challenge_hash": None,
+                    "recovery_challenge_expires_at": None,
+                    "updated_at": now,
+                }
+            },
+        )
+    return {"cancelled": True}

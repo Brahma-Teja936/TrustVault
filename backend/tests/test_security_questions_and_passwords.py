@@ -251,7 +251,7 @@ def test_manage_security_questions_verification_and_partial_or_full_updates(app)
     assert db.audit_logs.count_documents({"actor_id": user["id"], "action": "SECURITY_QUESTIONS_UPDATED"}) == 2
 
 
-def test_change_password_requires_both_answers_invalidates_all_sessions_and_audits(app):
+def test_change_password_requires_both_answers_preserves_current_session_revokes_others_and_audits(app):
     c1, user, csrf1 = register_and_login(app, "Charlie CP", "charlie_cp@example.com")
     assert (
         c1.post(
@@ -267,6 +267,50 @@ def test_change_password_requires_both_answers_invalidates_all_sessions_and_audi
         == 200
     )
 
+    # Step 1 verification: rejects wrong password, accepts right password
+    assert (
+        c1.post(
+            "/api/auth/change-password/verify-password",
+            json={"current_password": "WrongPassword1!"},
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 403
+    )
+    assert (
+        c1.post(
+            "/api/auth/change-password/verify-password",
+            json={"current_password": "StrongPass1!"},
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 200
+    )
+
+    # Step 2 verification: rejects wrong/missing answers, accepts both normalized answers
+    assert (
+        c1.post(
+            "/api/auth/change-password/verify-answers",
+            json={"predefined_answer": "Wrong", "custom_answer": "Boston"},
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 403
+    )
+    assert (
+        c1.post(
+            "/api/auth/change-password/verify-answers",
+            json={"predefined_answer": "Mrs. Higgins", "custom_answer": ""},
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 400
+    )
+    assert (
+        c1.post(
+            "/api/auth/change-password/verify-answers",
+            json={"predefined_answer": "  mrs.  higgins ", "custom_answer": "BOSTON"},
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 200
+    )
+
     # Open a second concurrent session (Browser 2)
     c2 = app.test_client()
     login2 = c2.post(
@@ -277,7 +321,10 @@ def test_change_password_requires_both_answers_invalidates_all_sessions_and_audi
     assert login2.status_code == 200
     assert c2.get("/api/auth/me").status_code == 200
 
-    # 12. Reject when either security answer is wrong
+    # Capture old c1 session cookie to verify session ID rotation
+    old_c1_cookie = c1.get_cookie("tv_session").value
+
+    # Reject when either security answer is wrong
     bad_cp = c1.post(
         "/api/auth/change-password",
         json={
@@ -291,7 +338,7 @@ def test_change_password_requires_both_answers_invalidates_all_sessions_and_audi
     )
     assert bad_cp.status_code == 403
 
-    # 11. Succeed when current password + both normalized answers are correct
+    # Succeed when current password + both normalized answers are correct
     good_cp = c1.post(
         "/api/auth/change-password",
         json={
@@ -304,10 +351,22 @@ def test_change_password_requires_both_answers_invalidates_all_sessions_and_audi
         headers={"X-CSRFToken": csrf1},
     )
     assert good_cp.status_code == 200
+    new_csrf1 = good_cp.get_json()["csrf_token"]
+    assert new_csrf1
 
-    # 20. BOTH active sessions (c1 and Browser 2 c2) are invalidated immediately
-    assert c1.get("/api/auth/me").status_code == 401
+    # Session ID rotated on current client, current session c1 stays active, other session c2 revoked!
+    new_c1_cookie = c1.get_cookie("tv_session").value
+    assert new_c1_cookie != old_c1_cookie
+    assert c1.get("/api/auth/me").status_code == 200
     assert c2.get("/api/auth/me").status_code == 401
+
+    # Replaying old session cookie is rejected (401)
+    replay_client = app.test_client()
+    replay_client.set_cookie("tv_session", old_c1_cookie)
+    assert replay_client.get("/api/auth/me").status_code == 401
+
+    # Logout current session cleanly with new CSRF token and verify old vs new password login
+    assert c1.post("/api/auth/logout", headers={"X-CSRFToken": new_csrf1}).status_code == 200
 
     # Old password fails, new password succeeds
     assert (
@@ -488,6 +547,106 @@ def test_forgot_password_recovery_lockout_bypass_block_expiry_and_reset(app):
 
     with app.app_context():
         assert verify_audit_chain(db)["valid"] is True
+
+
+def test_forgot_password_cancellation_invalidates_backend_challenge_and_reset_token(app):
+    c1, _, csrf1 = register_and_login(app, "Evan Cancel", "evan_cancel@example.com")
+    assert (
+        c1.post(
+            "/api/auth/security-questions/setup",
+            json={
+                "predefined_id": "q2",
+                "predefined_answer": "Marcus",
+                "custom_question": "What was the street number of my first home?",
+                "custom_answer": "42B",
+            },
+            headers={"X-CSRFToken": csrf1},
+        ).status_code
+        == 200
+    )
+
+    anon = app.test_client()
+    csrf_a = get_csrf_headers(anon)["X-CSRFToken"]
+
+    # Step 1 issues challenge_id
+    s1 = anon.post(
+        "/api/auth/forgot-password",
+        json={"email": "evan_cancel@example.com"},
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert s1.status_code == 200
+    challenge_id = s1.get_json()["challenge_id"]
+    assert challenge_id
+
+    # Discard on Step 2 invalidates challenge_id on backend
+    cancel1 = anon.post(
+        "/api/auth/forgot-password/cancel",
+        json={"email": "evan_cancel@example.com", "challenge_id": challenge_id},
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert cancel1.status_code == 200 and cancel1.get_json()["cancelled"] is True
+
+    replay_verify = anon.post(
+        "/api/auth/forgot-password/verify",
+        json={
+            "email": "evan_cancel@example.com",
+            "predefined_answer": "Marcus",
+            "custom_answer": "42B",
+            "challenge_id": challenge_id,
+        },
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert replay_verify.status_code == 403
+
+    # Start fresh, pass Step 2, then cancel on Step 3 -> invalidates reset_token
+    s2 = anon.post(
+        "/api/auth/forgot-password",
+        json={"email": "evan_cancel@example.com"},
+        headers={"X-CSRFToken": csrf_a},
+    )
+    cid2 = s2.get_json()["challenge_id"]
+    v2 = anon.post(
+        "/api/auth/forgot-password/verify",
+        json={
+            "email": "evan_cancel@example.com",
+            "predefined_answer": "Marcus",
+            "custom_answer": "42B",
+            "challenge_id": cid2,
+        },
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert v2.status_code == 200
+    reset_token = v2.get_json()["reset_token"]
+
+    assert (
+        anon.post(
+            "/api/auth/forgot-password/cancel",
+            json={"email": "evan_cancel@example.com", "reset_token": reset_token},
+            headers={"X-CSRFToken": csrf_a},
+        ).status_code
+        == 200
+    )
+
+    # Previously issued reset_token can no longer be used
+    replay_reset = anon.post(
+        "/api/auth/reset-password",
+        json={
+            "email": "evan_cancel@example.com",
+            "reset_token": reset_token,
+            "new_password": "ShouldNotWork1!",
+            "confirm_password": "ShouldNotWork1!",
+        },
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert replay_reset.status_code == 403
+
+    # Unknown email cancel remains generic 200 without enumeration
+    unk_cancel = anon.post(
+        "/api/auth/forgot-password/cancel",
+        json={"email": "nobody_unknown@example.com"},
+        headers={"X-CSRFToken": csrf_a},
+    )
+    assert unk_cancel.status_code == 200 and unk_cancel.get_json()["cancelled"] is True
 
 
 def test_legacy_two_predefined_questions_migration_detected_and_safely_upgraded(app):

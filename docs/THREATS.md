@@ -85,7 +85,8 @@ TrustVault is a confidential document-sharing web application built as a Flask 3
 
 ## 9. Security Testing Evidence
 
-- **Isolated Pytest Suite** (`python -m pytest --cov=app --cov-report=term-missing -v`): **29 passed in 7.63s** (**82% total backend statement coverage**).
+- **Isolated Pytest Suite** (`python -m pytest --cov=app --cov-report=term-missing -v`): **40 passed in 4.53s** (**83% total backend statement coverage**).
+- **Frontend Verification** (`npm test` / `npm run build`): **5/5 checks passed** and production Vite bundle built cleanly (`dist/`).
 - **Test Suites (`backend/tests/`)**:
   - [test_auth.py](file:///D:/TEJA/project/TRUSTVAULT/backend/tests/test_auth.py): Password hashing, role escalation block (`403`), NoSQL injection block (`400`), CSRF enforcement, session ID regeneration on login, logout replay rejection, disabled-account invalidation, rate limiting (`429`).
   - [test_documents.py](file:///D:/TEJA/project/TRUSTVAULT/backend/tests/test_documents.py): Owner view/download, unauthorized rejection (`404`), spoofed MIME/magic-byte/path-traversal/oversize rejection, mandatory audit blocking (`500`).

@@ -79,6 +79,22 @@ export function AuditLogs() {
     });
   }, [events, search, actionFilter, outcomeFilter, userFilter, dateFilter]);
 
+  const clearFilters = () => {
+    setSearch("");
+    setActionFilter("ALL");
+    setOutcomeFilter("ALL");
+    setDateFilter("ALL");
+    setUserFilter("ALL");
+    setPage(1);
+  };
+
+  const hasActiveFilters =
+    Boolean(search.trim()) ||
+    actionFilter !== "ALL" ||
+    outcomeFilter !== "ALL" ||
+    dateFilter !== "ALL" ||
+    userFilter !== "ALL";
+
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -113,6 +129,11 @@ export function AuditLogs() {
         }
         actions={
           <>
+            {hasActiveFilters && (
+              <Button variant="outline" onClick={clearFilters}>
+                Clear Filters
+              </Button>
+            )}
             {documentId && (
               <Button variant="outline" onClick={() => setSearchParams({})}>
                 All Logs
@@ -192,14 +213,37 @@ export function AuditLogs() {
             },
             options: [
               { value: "ALL", label: "All actions" },
-              { value: "LOGIN_SUCCESS", label: "Login" },
+              { value: "USER_REGISTERED", label: "User Registered" },
+              { value: "USER_LOGIN", label: "User Login" },
+              { value: "USER_LOGOUT", label: "User Logout" },
               { value: "LOGIN_FAILURE", label: "Login Failure" },
-              { value: "DOCUMENT_UPLOAD", label: "Upload" },
-              { value: "DOCUMENT_VIEW", label: "View" },
-              { value: "DOCUMENT_DOWNLOAD", label: "Download" },
-              { value: "DOCUMENT_SHARE", label: "Share" },
-              { value: "DOCUMENT_REVOKE", label: "Access Revoked" },
-              { value: "DOCUMENT_DELETE", label: "Delete" },
+              { value: "DOCUMENT_UPLOADED", label: "Document Uploaded" },
+              { value: "DOCUMENT_VIEWED", label: "Document Viewed" },
+              { value: "DOCUMENT_DOWNLOADED", label: "Document Downloaded" },
+              { value: "DOCUMENT_SHARED", label: "Document Shared" },
+              { value: "BULK_DOCUMENT_SHARED", label: "Bulk Document Shared" },
+              { value: "PERMISSION_CHANGED", label: "Permission Changed" },
+              { value: "ACCESS_REVOKED", label: "Access Revoked" },
+              { value: "BULK_ACCESS_REVOKED", label: "Bulk Access Revoked" },
+              { value: "DOCUMENT_DELETED", label: "Document Deleted" },
+              { value: "DOCUMENT_RESTORE", label: "Document Restored" },
+              { value: "DOCUMENT_PERMANENTLY_DELETED", label: "Document Permanently Deleted" },
+              { value: "DOCUMENT_FAVOURITED", label: "Document Favourited" },
+              { value: "DOCUMENT_UNFAVOURITED", label: "Document Unfavourited" },
+              { value: "ACCESS_DENIED", label: "Access Denied" },
+              { value: "PROFILE_UPDATED", label: "Profile Updated" },
+              { value: "ACCOUNT_DELETED", label: "Account Deleted" },
+              { value: "SECURITY_QUESTIONS_CONFIGURED", label: "Security Questions Set" },
+              { value: "SECURITY_QUESTIONS_UPDATED", label: "Security Questions Updated" },
+              { value: "PASSWORD_CHANGE_ATTEMPTED", label: "Password Change Attempt" },
+              { value: "PASSWORD_CHANGED", label: "Password Changed" },
+              { value: "PASSWORD_CHANGE_FAILED", label: "Password Change Failed" },
+              { value: "PASSWORD_RESET_FAILED", label: "Password Reset Failed" },
+              { value: "PASSWORD_RESET_COMPLETED", label: "Password Reset Completed" },
+              { value: "PASSWORD_RECOVERY_LOCKED", label: "Password Recovery Locked" },
+              { value: "AUDIT_LOG_VIEW", label: "Audit Log Viewed" },
+              { value: "AUDIT_INTEGRITY_CHECK", label: "Audit Integrity Check" },
+              { value: "ADMIN_ACTION", label: "Admin Action" },
             ],
           },
           {

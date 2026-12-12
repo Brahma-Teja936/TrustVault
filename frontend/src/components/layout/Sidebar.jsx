@@ -4,8 +4,6 @@ import {
   FileText,
   History,
   Home,
-  LogOut,
-  MoreHorizontal,
   Settings,
   Share2,
   ShieldAlert,
@@ -13,15 +11,11 @@ import {
   Star,
   Trash2,
   Upload,
-  User,
-  UserPen,
   Users,
   X,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
-import { useToast } from "../../context/ToastContext";
 import { Avatar } from "../common/Avatar";
-import { DropdownMenu } from "../common/DropdownMenu";
 import { profileService } from "../../services/profileService";
 
 const PRIMARY_NAV = [
@@ -38,17 +32,10 @@ const PRIMARY_NAV = [
 ];
 
 export function Sidebar({ onCloseMobile }) {
-  const { user, logout } = useAuth();
-  const toast = useToast();
+  const { user, unreadNotifications } = useAuth();
   const navigate = useNavigate();
 
   const prefs = profileService.getLocalPreferences(user?.id);
-
-  const handleLogout = async () => {
-    await logout();
-    toast.info("Signed out of TrustVault.");
-    navigate("/login");
-  };
 
   const navLinkClass = ({ isActive }) =>
     `flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
@@ -79,18 +66,6 @@ export function Sidebar({ onCloseMobile }) {
           </button>
 
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                navigate("/profile");
-                onCloseMobile?.();
-              }}
-              title="Quick Edit Profile"
-              aria-label="Quick Edit Profile"
-              className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717] cursor-pointer"
-            >
-              <UserPen className="w-4 h-4" />
-            </button>
             {onCloseMobile && (
               <button
                 type="button"
@@ -116,7 +91,12 @@ export function Sidebar({ onCloseMobile }) {
                 onClick={() => onCloseMobile?.()}
               >
                 <Icon className="w-4 h-4 shrink-0" strokeWidth={1.85} />
-                <span>{item.label}</span>
+                <span className="flex-1">{item.label}</span>
+                {item.to === "/notifications" && unreadNotifications > 0 && (
+                  <span className="rounded-full bg-[#171717] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                    {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                  </span>
+                )}
               </NavLink>
             );
           })}
@@ -139,54 +119,25 @@ export function Sidebar({ onCloseMobile }) {
         )}
       </div>
 
-      {/* Bottom User Card (Screenshot 45 & 46) */}
+      {/* Bottom User Card (Three-dot menu removed; preserves username & profile navigation) */}
       <div className="p-3">
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-[#EBEBEB] bg-white px-2.5 py-2 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => {
-              navigate("/profile");
-              onCloseMobile?.();
-            }}
-            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-          >
-            <Avatar name={user?.full_name || user?.name} src={prefs.photoDataUrl} size="sm" />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[#171717] break-words whitespace-normal leading-snug">
-                {user?.full_name || user?.name || user?.email}
-              </p>
-              <p className="text-[11px] text-[#737373] truncate">{user?.role || "USER"}</p>
-            </div>
-          </button>
-
-          <DropdownMenu
-            trigger={<MoreHorizontal className="w-4 h-4 text-[#525252]" />}
-            items={[
-              {
-                label: "Profile",
-                icon: User,
-                onClick: () => {
-                  navigate("/profile");
-                  onCloseMobile?.();
-                },
-              },
-              {
-                label: "Settings",
-                icon: Settings,
-                onClick: () => {
-                  navigate("/settings");
-                  onCloseMobile?.();
-                },
-              },
-              {
-                label: "Sign out",
-                icon: LogOut,
-                danger: true,
-                onClick: handleLogout,
-              },
-            ]}
-          />
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            navigate("/profile");
+            onCloseMobile?.();
+          }}
+          aria-label="Open user profile"
+          className="w-full flex items-center gap-2.5 rounded-xl border border-[#EBEBEB] bg-white px-2.5 py-2 shadow-2xs hover:bg-[#FAFAFA] transition-colors text-left cursor-pointer"
+        >
+          <Avatar name={user?.full_name || user?.name} src={prefs.photoDataUrl} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-[#171717] break-words whitespace-normal leading-snug">
+              {user?.full_name || user?.name || user?.email}
+            </p>
+            <p className="text-[11px] text-[#737373] truncate">{user?.role || "USER"}</p>
+          </div>
+        </button>
       </div>
     </div>
   );

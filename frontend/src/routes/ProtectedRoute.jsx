@@ -1,9 +1,11 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
+import { buildLoginRedirectUrl } from "../services/apiClient";
 
 export function ProtectedRoute({ requireAdmin = false }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -14,7 +16,8 @@ export function ProtectedRoute({ requireAdmin = false }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    const target = buildLoginRedirectUrl(location.pathname, location.search);
+    return <Navigate to={target} replace state={{ from: location }} />;
   }
 
   if (requireAdmin && user.role !== "ADMIN") {

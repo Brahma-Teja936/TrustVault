@@ -12,6 +12,15 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `POST /api/auth/login` — Body: `{ email, password }`. Regenerates session ID, sets `HttpOnly` cookie, returns `{ user, csrf_token }`.
 - `POST /api/auth/logout` — Invalidates server-side session (`200`).
 - `GET /api/auth/me` — Returns current authenticated active user + fresh `csrf_token`.
+- `GET /api/auth/security-questions/predefined` — Returns the fixed list of 10 predefined security questions.
+- `GET /api/auth/security-questions/status` — Returns sanitized configuration & legacy-migration status (`never` answer hashes).
+- `POST /api/auth/security-questions/setup` — Configures 1 predefined question (`q1`–`q10`) + 1 custom question with bcrypt-hashed answers.
+- `POST /api/auth/security-questions/verify-manage` — Verifies current password + both existing answers before unlocking updates.
+- `PUT /api/auth/security-questions` (alias `POST /api/auth/security-questions/update`) — Updates predefined/custom security questions and hashes.
+- `POST /api/auth/change-password` — Verifies current password + both security answers, updates password, and invalidates all active sessions (`session_version`).
+- `POST /api/auth/forgot-password` — Identifies eligible accounts without leaking unknown emails and returns configured question prompts (enforcing active 15-min lockout).
+- `POST /api/auth/forgot-password/verify` — Verifies both answers (max 3 consecutive failures -> 15-min lockout) and issues a single-use reset token.
+- `POST /api/auth/reset-password` — Resets password, consumes recovery token, invalidates all active sessions, audits, and notifies.
 - `POST /api/auth/bootstrap-admin` — Body: `{ full_name, email, password, bootstrap_secret }`.
 
 ## Documents (GridFS)
@@ -52,8 +61,14 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require session cooki
 - `GET /api/users/profile` — Current user's profile.
 - `PATCH /api/users/profile` — Updates `{ full_name, phone, country, state }`. Protected fields (`role`, `is_active`) return `403`.
 - `GET /api/users/search?email=...` — Active colleague lookup (`>= 3` chars).
-- `GET /api/notifications` — Current user's persisted notifications.
+- `GET /api/notifications` — Current user's persisted notifications + `unread_count`.
 - `PATCH /api/notifications/<notification_id>/read` — Marks own notification as read (`404` on IDOR).
+- `PATCH /api/notifications/<notification_id>/unread` — Marks own notification as unread (`404` on IDOR).
+- `PATCH /api/notifications/read-all` — Marks all of the authenticated user's notifications as read.
+- `DELETE /api/notifications/<notification_id>` — Deletes a single notification owned by the user (strictly isolated from `audit_logs`).
+- `POST /api/notifications/bulk-delete` — Body: `{ notification_ids: [...] }`. Deletes selected user-owned notifications (max 100, never alters `audit_logs`).
+- `DELETE /api/notifications/read` — Clears all read notifications owned by the user.
+- `DELETE /api/notifications` — Deletes all notifications owned by the user (permanent `audit_logs` remain untouched).
 
 ## Administration (`ADMIN` only)
 - `GET /api/admin/users` — Lists all accounts (no `password_hash`).
