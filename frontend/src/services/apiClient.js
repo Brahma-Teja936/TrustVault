@@ -19,6 +19,11 @@ const AUTH_FLOW_API_PATHS = [
   "/api/admin/auth/login",
   "/api/admin/auth/security-questions/setup",
   "/api/admin/auth/security-questions/verify",
+  "/api/admin/auth/forgot-password",
+  "/api/admin/auth/forgot-password/verify",
+  "/api/admin/auth/forgot-password/cancel",
+  "/api/admin/auth/reset-password/validate",
+  "/api/admin/auth/reset-password",
 ];
 
 const PUBLIC_UI_ROUTES = new Set([
@@ -26,6 +31,8 @@ const PUBLIC_UI_ROUTES = new Set([
   "/register",
   "/forgot-password",
   "/reset-password",
+  "/super-admin/forgot-password",
+  "/super-admin/reset-password",
 ]);
 
 export function shouldHandleGlobal401(requestUrl = "", currentPathname = "/") {

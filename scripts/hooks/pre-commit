@@ -1,0 +1,21 @@
+#!/bin/sh
+set -e
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+PY_BIN=""
+for candidate in python python3 "$REPO_ROOT/backend/.venv/Scripts/python.exe" "$REPO_ROOT/backend/.venv/bin/python"; do
+  if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c "import sys" >/dev/null 2>&1; then
+    PY_BIN="$candidate"
+    break
+  fi
+done
+
+if [ -z "$PY_BIN" ]; then
+  echo "[TrustVault Security Gate] BLOCK COMMIT: Python runtime not found to run secret scanner." >&2
+  exit 1
+fi
+
+"$PY_BIN" "$REPO_ROOT/scripts/security_scan.py" --mode pre-commit
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --config "$REPO_ROOT/.gitleaks.toml" --redact --no-banner
+fi

@@ -15,6 +15,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { authService } from "../../services/authService";
+import { superAdminService } from "../../services/superAdminService";
 import { FormInput } from "../common/FormControls";
 import { Button } from "../common/Button";
 import { ConfirmDialog } from "../common/ConfirmDialog";
@@ -65,6 +66,7 @@ const STEP_SUBTITLES = {
 export function PasswordWorkflowModal({
   open,
   mode = "update", // "update" | "forgot"
+  accountScope = "user", // "user" | "super_admin"
   defaultEmail = "",
   onClose,
   onForgotCompleteToLogin,
@@ -72,6 +74,7 @@ export function PasswordWorkflowModal({
   const { user, updateUser } = useAuth();
   const toast = useToast();
   const firstInputRef = useRef(null);
+  const recoveryService = accountScope === "super_admin" ? superAdminService : authService;
 
   const [step, setStep] = useState(1);
   const [submitting, setSubmitting] = useState(false);
@@ -173,7 +176,7 @@ export function PasswordWorkflowModal({
     setDiscarding(true);
     try {
       if (email.trim() || resetToken || challengeId) {
-        await authService.cancelForgotPasswordRecovery({
+        await recoveryService.cancelForgotPasswordRecovery({
           email: email.trim(),
           reset_token: resetToken || undefined,
           challenge_id: challengeId || undefined,
@@ -236,7 +239,7 @@ export function PasswordWorkflowModal({
     }
     setSubmitting(true);
     try {
-      const res = await authService.forgotPassword(trimmed);
+      const res = await recoveryService.forgotPassword(trimmed);
       if (res?.eligible && res?.questions) {
         setQuestions(res.questions);
         setChallengeId(res.challenge_id || "");
@@ -246,7 +249,9 @@ export function PasswordWorkflowModal({
       } else {
         setInfoMsg(
           res?.message ||
-            "If this account is eligible for recovery, please answer both configured security questions."
+            (accountScope === "super_admin"
+              ? "If this account is eligible for Super Admin recovery, please answer both configured security questions."
+              : "If this account is eligible for recovery, please answer both configured security questions.")
         );
       }
     } catch (err) {
@@ -277,10 +282,12 @@ export function PasswordWorkflowModal({
         setConfirmPassword("");
         setStep(3);
       } else {
-        const res = await authService.verifyRecoveryAnswers({
+        const res = await recoveryService.verifyRecoveryAnswers({
           email: email.trim(),
           predefined_answer: preAns,
           custom_answer: customAns,
+          answer1: preAns,
+          answer2: customAns,
           challenge_id: challengeId || undefined,
         });
         if (res?.verified && res?.reset_token) {
@@ -330,7 +337,7 @@ export function PasswordWorkflowModal({
         setConfirmPassword("");
         setStep(4);
       } else {
-        await authService.resetPassword({
+        await recoveryService.resetPassword({
           email: email.trim(),
           reset_token: resetToken,
           new_password: newPassword,
@@ -355,7 +362,12 @@ export function PasswordWorkflowModal({
   const strength = evaluatePasswordStrength(newPassword);
   const labels = STEP_LABELS[mode] || STEP_LABELS.update;
   const subtitle = STEP_SUBTITLES[mode]?.[step] || "";
-  const title = mode === "update" ? "Update Password" : "Forgot Password";
+  const title =
+    mode === "update"
+      ? "Update Password"
+      : accountScope === "super_admin"
+        ? "Super Admin Forgot Password"
+        : "Forgot Password";
 
   const stepSubmitHandler =
     step === 1 ? handleStep1Submit : step === 2 ? handleStep2Submit : handleStep3Submit;
@@ -529,7 +541,9 @@ export function PasswordWorkflowModal({
                           ) : (
                             <>
                               <p className="text-xs text-[#6B7280] leading-relaxed">
-                                Enter the email address registered with your TrustVault account to retrieve your two configured security questions.
+                                {accountScope === "super_admin"
+                                  ? "Enter the registered Super Admin email address to retrieve your two configured security questions."
+                                  : "Enter the email address registered with your TrustVault account to retrieve your two configured security questions."}
                               </p>
                               <FormInput
                                 ref={firstInputRef}
@@ -561,20 +575,26 @@ export function PasswordWorkflowModal({
                           <FormInput
                             id="pw-modal-predefined-answer"
                             label={
-                              questions?.predefined_question || "Predefined security question"
+                              questions?.q1_text ||
+                              questions?.predefined_question ||
+                              "Predefined security question"
                             }
                             type="password"
                             autoComplete="off"
-                            placeholder="Answer to predefined question"
+                            placeholder="Answer to security question 1"
                             value={preAns}
                             onChange={(e) => setPreAns(e.target.value)}
                           />
                           <FormInput
                             id="pw-modal-custom-answer"
-                            label={questions?.custom_question || "Custom security question"}
+                            label={
+                              questions?.q2_text ||
+                              questions?.custom_question ||
+                              "Custom security question"
+                            }
                             type="password"
                             autoComplete="off"
-                            placeholder="Answer to custom question"
+                            placeholder="Answer to security question 2"
                             value={customAns}
                             onChange={(e) => setCustomAns(e.target.value)}
                           />

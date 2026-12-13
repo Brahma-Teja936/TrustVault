@@ -8,6 +8,7 @@ import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
+import { SuperAdminForgotPasswordPage } from "./pages/auth/SuperAdminForgotPasswordPage";
 import { Dashboard } from "./pages/Dashboard";
 import { MyDocuments } from "./pages/MyDocuments";
 import { Favourites } from "./pages/Favourites";
@@ -67,6 +68,8 @@ export default function App() {
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/super-admin/forgot-password" element={<SuperAdminForgotPasswordPage />} />
+            <Route path="/super-admin/reset-password" element={<Navigate to="/super-admin/forgot-password" replace />} />
 
             {/* Authenticated Workspace Pages (Pages 5–16) */}
             <Route element={<ProtectedRoute />}>

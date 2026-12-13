@@ -1,0 +1,18 @@
+title = "TrustVault Secret & Credential Detection Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Narrowly scoped allowlist for template examples and non-secret test sentinel strings only"
+paths = [
+  '''^\.env\.example$''',
+  '''^frontend/\.env\.example$''',
+]
+regexes = [
+  '''test-only-secret-key-not-for-production-use-0123456789abcdef''',
+  '''test-bootstrap-secret-at-least-32-chars''',
+  '''AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=''',
+  '''replace-with-strong-(?:secret|bootstrap-secret)''',
+  '''your_mongodb_atlas_connection_string''',
+]

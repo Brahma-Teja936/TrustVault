@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { superAdminService } from "../../services/superAdminService";
@@ -339,14 +339,23 @@ export function SuperAdminLoginModal({ open, onClose }) {
                     disabled={submitting || locked}
                   />
 
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <Button type="button" variant="secondary" onClick={handleClose} disabled={submitting}>
-                      Cancel
-                    </Button>
-                    <Button type="submit" disabled={submitting || locked}>
-                      <Mail className="w-4 h-4" />
-                      {submitting ? "Checking..." : "Continue"}
-                    </Button>
+                  <div className="flex items-center justify-between gap-2 pt-2">
+                    <Link
+                      to="/super-admin/forgot-password"
+                      onClick={() => resetState()}
+                      className="text-xs font-medium text-[#171717] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
+                    <div className="flex items-center gap-2">
+                      <Button type="button" variant="secondary" onClick={handleClose} disabled={submitting}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" disabled={submitting || locked}>
+                        <Mail className="w-4 h-4" />
+                        {submitting ? "Checking..." : "Continue"}
+                      </Button>
+                    </div>
                   </div>
                 </form>
               )}
@@ -378,6 +387,16 @@ export function SuperAdminLoginModal({ open, onClose }) {
                       </button>
                     }
                   />
+
+                  <div className="flex items-center justify-end text-xs">
+                    <Link
+                      to={`/super-admin/forgot-password${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}
+                      onClick={() => resetState()}
+                      className="font-medium text-[#171717] hover:underline"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
 
                   <div className="flex items-center justify-between pt-2">
                     <Button

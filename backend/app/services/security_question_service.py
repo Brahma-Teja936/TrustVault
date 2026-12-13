@@ -675,7 +675,7 @@ def start_forgot_password_recovery(db, *, email_raw: str) -> tuple[dict, int, st
 
     user = db.users.find_one({"email": clean_email})
     generic_msg = "If this account is eligible for recovery, please answer both configured security questions."
-    if user is None or not user.get("is_active", False) or not is_v2_configured(user):
+    if user is None or user.get("role") == "super_admin" or not user.get("is_active", False) or not is_v2_configured(user):
         return {"eligible": False, "questions": None, "message": generic_msg}, 200, None
 
     now = utc_now()
@@ -746,7 +746,7 @@ def verify_recovery_security_answers(
         return None, 400, "Both security question answers are required."
 
     user = db.users.find_one({"email": clean_email})
-    if user is None or not user.get("is_active", False) or not is_v2_configured(user):
+    if user is None or user.get("role") == "super_admin" or not user.get("is_active", False) or not is_v2_configured(user):
         return None, 403, "Unable to verify security answers."
 
     now = utc_now()
@@ -891,7 +891,7 @@ def complete_forgot_password_reset(
         return False, 400, pw_err
 
     user = db.users.find_one({"email": clean_email})
-    if user is None or not user.get("is_active", False):
+    if user is None or user.get("role") == "super_admin" or not user.get("is_active", False):
         return False, 403, "Invalid or expired recovery session."
 
     now = utc_now()

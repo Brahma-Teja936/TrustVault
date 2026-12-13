@@ -47,7 +47,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState("");
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [superAdminOpen, setSuperAdminOpen] = useState(false);
+  const [superAdminOpen, setSuperAdminOpen] = useState(() => searchParams.get("superAdmin") === "1");
 
   const {
     register,

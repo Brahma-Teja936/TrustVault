@@ -17,9 +17,14 @@ from app.services.notification_service import (
 from app.services.profile_service import update_profile
 from app.services.super_admin_auth_service import (
     SUPER_ADMIN_SECURITY_QUESTIONS,
+    cancel_super_admin_forgot_password,
+    complete_super_admin_forgot_password_reset,
     setup_super_admin_security_questions,
+    start_super_admin_forgot_password,
     update_super_admin_security_questions,
+    validate_super_admin_reset_token,
     verify_super_admin_email,
+    verify_super_admin_forgot_password_answers,
     verify_super_admin_password,
     verify_super_admin_security_questions,
 )
@@ -271,6 +276,134 @@ def sa_sq_update():
     if upd_err or payload is None:
         return error_response(upd_err or "Failed to update security questions.", status_code)
     return ok_response(data=payload, message="Super Admin security questions updated.", **payload)
+
+
+@super_admin_bp.post("/auth/forgot-password")
+@limiter.limit("15 per minute")
+def sa_forgot_password():
+    data, err = require_json_dict(request)
+    if err or data is None:
+        return error_response(err or "Invalid JSON payload.", 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload, status_code, rec_err = start_super_admin_forgot_password(
+        db,
+        email_raw=_as_str(data.get("email")),
+    )
+    if rec_err:
+        extra = {
+            k: v
+            for k, v in (payload or {}).items()
+            if k not in ("success", "error", "message", "data", "status_code")
+        }
+        return error_response(rec_err, status_code, **extra)
+    top_level = {k: v for k, v in payload.items() if k not in ("data", "message", "status_code", "success")}
+    return ok_response(data=payload, message=payload.get("message"), **top_level)
+
+
+@super_admin_bp.post("/auth/forgot-password/verify")
+@limiter.limit("15 per minute")
+def sa_forgot_password_verify():
+    data, err = require_json_dict(request)
+    if err or data is None:
+        return error_response(err or "Invalid JSON payload.", 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    raw_a1 = data.get("a1") if data.get("a1") is not None else data.get("answer1")
+    if raw_a1 is None:
+        raw_a1 = data.get("predefined_answer")
+    raw_a2 = data.get("a2") if data.get("a2") is not None else data.get("answer2")
+    if raw_a2 is None:
+        raw_a2 = data.get("custom_answer")
+
+    payload, status_code, v_err = verify_super_admin_forgot_password_answers(
+        db,
+        email_raw=_as_str(data.get("email")),
+        a1_raw=_as_str(raw_a1),
+        a2_raw=_as_str(raw_a2),
+        challenge_id=data.get("challenge_id") if isinstance(data.get("challenge_id"), str) else None,
+        request_id=getattr(g, "request_id", None),
+    )
+    if v_err or payload is None:
+        extra = {
+            k: v
+            for k, v in (payload or {}).items()
+            if k not in ("success", "error", "message", "data", "status_code")
+        }
+        return error_response(v_err or "Unable to verify security answers.", status_code, **extra)
+    top_level = {k: v for k, v in payload.items() if k not in ("data", "message", "status_code", "success")}
+    return ok_response(data=payload, message="Super Admin security answers verified.", **top_level)
+
+
+@super_admin_bp.post("/auth/forgot-password/cancel")
+@limiter.limit("15 per minute")
+def sa_forgot_password_cancel():
+    data, err = require_json_dict(request)
+    if err or data is None:
+        return error_response(err or "Invalid JSON payload.", 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    payload = cancel_super_admin_forgot_password(
+        db,
+        email_raw=data.get("email") if isinstance(data.get("email"), str) else None,
+        reset_token=data.get("reset_token") if isinstance(data.get("reset_token"), str) else None,
+        challenge_id=data.get("challenge_id") if isinstance(data.get("challenge_id"), str) else None,
+    )
+    return ok_response(data=payload, message="Super Admin password recovery cancelled.", cancelled=True)
+
+
+@super_admin_bp.post("/auth/reset-password/validate")
+@limiter.limit("15 per minute")
+def sa_reset_password_validate():
+    data, err = require_json_dict(request)
+    if err or data is None:
+        return error_response(err or "Invalid JSON payload.", 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    ok, status_code, msg = validate_super_admin_reset_token(
+        db,
+        email_raw=_as_str(data.get("email")),
+        reset_token=_as_str(data.get("reset_token") or data.get("token")),
+    )
+    if not ok:
+        return error_response(msg, status_code)
+    return ok_response(data={"valid": True}, message=msg, valid=True)
+
+
+@super_admin_bp.post("/auth/reset-password")
+@limiter.limit("10 per minute")
+def sa_reset_password():
+    data, err = require_json_dict(request)
+    if err or data is None:
+        return error_response(err or "Invalid JSON payload.", 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+
+    raw_pw = data.get("new_password") if data.get("new_password") is not None else data.get("password")
+    raw_cp = data.get("confirm_password")
+    ok, status_code, msg = complete_super_admin_forgot_password_reset(
+        db,
+        email_raw=_as_str(data.get("email")),
+        reset_token=_as_str(data.get("reset_token") or data.get("token")),
+        new_password=_as_str(raw_pw),
+        confirm_password=raw_cp if isinstance(raw_cp, str) else None,
+        request_id=getattr(g, "request_id", None),
+    )
+    if not ok:
+        return error_response(msg, status_code)
+    if session.get("user_id"):
+        session.clear()
+    csrf_tok = generate_csrf()
+    return ok_response(data={"csrf_token": csrf_tok}, message=msg, csrf_token=csrf_tok)
 
 
 # =====================================================================

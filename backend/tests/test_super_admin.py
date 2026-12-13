@@ -409,3 +409,233 @@ def test_super_admin_frontend_api_contract_compatibility(app):
         headers=get_csrf_headers(client),
     )
     assert prof.status_code == 200 and prof.get_json()["user"]["bio"] == "Principal Security Officer"
+
+
+def test_super_admin_forgot_password_workflow_isolation_replay_lockout_and_session_invalidation(app):
+    sa = _provision_once(app, email="sa.recover@trustvault.sec", password="InitialSAPass!2026")
+    # Complete first-login SQ setup and establish an existing active SA session (to verify session invalidation on reset)
+    existing_sa_client = app.test_client()
+    t1 = existing_sa_client.post(
+        "/api/admin/auth/email",
+        json={"email": "sa.recover@trustvault.sec"},
+        headers=get_csrf_headers(existing_sa_client),
+    ).get_json()["challenge_id"]
+    s_tok = existing_sa_client.post(
+        "/api/admin/auth/password",
+        json={"challenge_id": t1, "password": "InitialSAPass!2026"},
+        headers=get_csrf_headers(existing_sa_client),
+    ).get_json()["challenge_id"]
+    assert (
+        existing_sa_client.post(
+            "/api/admin/auth/security-questions/setup",
+            json={
+                "challenge_id": s_tok,
+                "question1_id": "saq1",
+                "answer1": "Acme Lab",
+                "question2_id": "saq4",
+                "answer2": "Python",
+            },
+            headers=get_csrf_headers(existing_sa_client),
+        ).status_code
+        == 200
+    )
+    assert existing_sa_client.get("/api/admin/auth/session").status_code == 200
+
+    # Register an ordinary user with v2 security questions to test strict cross-role isolation
+    user_c, u_bob, u_csrf = register_and_login(app, "Bob User", "bob.rec@example.com")
+    assert (
+        user_c.post(
+            "/api/auth/security-questions/setup",
+            json={
+                "predefined_id": "q1",
+                "predefined_answer": "Alpha",
+                "custom_question": "What city were you born in?",
+                "custom_answer": "Hyderabad",
+            },
+            headers={"X-CSRFToken": u_csrf},
+        ).status_code
+        == 200
+    )
+
+    anon = app.test_client()
+    csrf = get_csrf_headers(anon)
+
+    # 1. Invalid email format -> 400
+    assert (
+        anon.post(
+            "/api/admin/auth/forgot-password",
+            json={"email": "not-an-email"},
+            headers=csrf,
+        ).status_code
+        == 400
+    )
+
+    # 2. Nonexistent & Regular User email on SA route -> generic non-enumerating 200 eligible=False
+    for probe_email in ("nobody@trustvault.sec", "bob.rec@example.com"):
+        resp = anon.post(
+            "/api/admin/auth/forgot-password",
+            json={"email": probe_email},
+            headers=csrf,
+        )
+        assert resp.status_code == 200
+        assert resp.get_json()["eligible"] is False and resp.get_json()["questions"] is None
+
+    # 3. Super Admin email on ordinary user route -> blocked (eligible=False / 403 verify)
+    u_probe = anon.post(
+        "/api/auth/forgot-password",
+        json={"email": "sa.recover@trustvault.sec"},
+        headers=csrf,
+    )
+    assert u_probe.status_code == 200 and u_probe.get_json()["eligible"] is False
+
+    # 4. Valid SA forgot password -> challenge + 2 SA questions (no secret hash leak)
+    sa_start = anon.post(
+        "/api/admin/auth/forgot-password",
+        json={"email": "sa.recover@trustvault.sec"},
+        headers=csrf,
+    )
+    assert sa_start.status_code == 200
+    s_data = sa_start.get_json()
+    assert s_data["eligible"] is True
+    assert s_data["questions"]["q1_text"] and s_data["questions"]["q2_text"]
+    cid = s_data["challenge_id"]
+
+    # 5. Wrong answers -> 403; 3rd consecutive wrong -> 429 lockout
+    for _ in range(2):
+        bad = anon.post(
+            "/api/admin/auth/forgot-password/verify",
+            json={"email": "sa.recover@trustvault.sec", "answer1": "Acme Lab", "answer2": "Wrong", "challenge_id": cid},
+            headers=csrf,
+        )
+        assert bad.status_code == 403
+    locked = anon.post(
+        "/api/admin/auth/forgot-password/verify",
+        json={"email": "sa.recover@trustvault.sec", "answer1": "Wrong", "answer2": "Python", "challenge_id": cid},
+        headers=csrf,
+    )
+    assert locked.status_code == 429 and locked.get_json()["locked"] is True
+
+    # Reset lockout timestamp cleanly in DB to verify remaining workflow steps
+    with app.app_context():
+        db = get_db()
+        db.users.update_one(
+            {"_id": sa["_id"]},
+            {"$set": {"sa_recovery_locked_until": datetime.now(timezone.utc) - timedelta(seconds=1), "sa_recovery_failed_attempts": 0}},
+        )
+
+    # Cancel invalidates active challenge cleanly
+    sa_start2 = anon.post("/api/admin/auth/forgot-password", json={"email": "sa.recover@trustvault.sec"}, headers=csrf).get_json()
+    cid2 = sa_start2["challenge_id"]
+    assert anon.post("/api/admin/auth/forgot-password/cancel", json={"email": "sa.recover@trustvault.sec", "challenge_id": cid2}, headers=csrf).status_code == 200
+    assert (
+        anon.post(
+            "/api/admin/auth/forgot-password/verify",
+            json={"email": "sa.recover@trustvault.sec", "answer1": "Acme Lab", "answer2": "Python", "challenge_id": cid2},
+            headers=csrf,
+        ).status_code
+        == 403
+    )
+
+    # 6. Start fresh & verify correct answers -> reset_token issued
+    sa_start3 = anon.post("/api/admin/auth/forgot-password", json={"email": "sa.recover@trustvault.sec"}, headers=csrf).get_json()
+    ver_ok = anon.post(
+        "/api/admin/auth/forgot-password/verify",
+        json={"email": "sa.recover@trustvault.sec", "answer1": "Acme Lab", "answer2": "Python", "challenge_id": sa_start3["challenge_id"]},
+        headers=csrf,
+    )
+    assert ver_ok.status_code == 200
+    reset_tok = ver_ok.get_json()["reset_token"]
+    assert anon.post("/api/admin/auth/reset-password/validate", json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok}, headers=csrf).status_code == 200
+
+    # 7. Cross-role token isolation: SA token rejected by user reset-password, and user token rejected by SA reset-password
+    assert (
+        anon.post(
+            "/api/auth/reset-password",
+            json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok, "new_password": "CrossPass!2026", "confirm_password": "CrossPass!2026"},
+            headers=csrf,
+        ).status_code
+        == 403
+    )
+    u_start = anon.post("/api/auth/forgot-password", json={"email": "bob.rec@example.com"}, headers=csrf).get_json()
+    u_ver = anon.post(
+        "/api/auth/forgot-password/verify",
+        json={"email": "bob.rec@example.com", "predefined_answer": "Alpha", "custom_answer": "Hyderabad", "challenge_id": u_start["challenge_id"]},
+        headers=csrf,
+    ).get_json()
+    assert (
+        anon.post(
+            "/api/admin/auth/reset-password",
+            json={"email": "bob.rec@example.com", "reset_token": u_ver["reset_token"], "new_password": "CrossPass!2026", "confirm_password": "CrossPass!2026"},
+            headers=csrf,
+        ).status_code
+        == 403
+    )
+
+    # 8. Weak password / mismatch rejected (400)
+    assert (
+        anon.post(
+            "/api/admin/auth/reset-password",
+            json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok, "new_password": "weak", "confirm_password": "weak"},
+            headers=csrf,
+        ).status_code
+        == 400
+    )
+    assert (
+        anon.post(
+            "/api/admin/auth/reset-password",
+            json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok, "new_password": "ResetSAPass!2026", "confirm_password": "Mismatch!2026"},
+            headers=csrf,
+        ).status_code
+        == 400
+    )
+
+    # 9. Valid password reset succeeds, does NOT auto-login, invalidates existing session, blocks token reuse
+    res_ok = anon.post(
+        "/api/admin/auth/reset-password",
+        json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok, "new_password": "ResetSAPass!2026", "confirm_password": "ResetSAPass!2026"},
+        headers=csrf,
+    )
+    assert res_ok.status_code == 200
+    assert anon.get("/api/admin/auth/session").status_code == 401
+    assert existing_sa_client.get("/api/admin/auth/session").status_code == 401
+    assert (
+        anon.post(
+            "/api/admin/auth/reset-password",
+            json={"email": "sa.recover@trustvault.sec", "reset_token": reset_tok, "new_password": "ReuseSAPass!2026", "confirm_password": "ReuseSAPass!2026"},
+            headers=csrf,
+        ).status_code
+        == 403
+    )
+
+    # 10. Expired token check
+    with app.app_context():
+        db = get_db()
+        db.users.update_one(
+            {"_id": sa["_id"]},
+            {
+                "$set": {
+                    "sa_recovery_verified": True,
+                    "sa_recovery_reset_token_hash": "0" * 64,
+                    "sa_recovery_reset_expires_at": datetime.now(timezone.utc) - timedelta(minutes=1),
+                }
+            },
+        )
+    assert (
+        anon.post(
+            "/api/admin/auth/reset-password/validate",
+            json={"email": "sa.recover@trustvault.sec", "reset_token": "expired-token"},
+            headers=csrf,
+        ).status_code
+        == 403
+    )
+
+    # 11. Old password rejected, new password works cleanly, audit chain stays valid
+    e2 = anon.post("/api/admin/auth/email", json={"email": "sa.recover@trustvault.sec"}, headers=get_csrf_headers(anon)).get_json()["challenge_id"]
+    assert anon.post("/api/admin/auth/password", json={"challenge_id": e2, "password": "InitialSAPass!2026"}, headers=get_csrf_headers(anon)).status_code == 403
+
+    e3 = anon.post("/api/admin/auth/email", json={"email": "sa.recover@trustvault.sec"}, headers=get_csrf_headers(anon)).get_json()["challenge_id"]
+    p3 = anon.post("/api/admin/auth/password", json={"challenge_id": e3, "password": "ResetSAPass!2026"}, headers=get_csrf_headers(anon))
+    assert p3.status_code == 200 and p3.get_json()["mode"] == "verify"
+
+    with app.app_context():
+        assert verify_audit_chain(get_db())["valid"] is True

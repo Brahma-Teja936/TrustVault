@@ -470,3 +470,33 @@ test("Super Admin login button placement, multi-stage modal, 20 sidebar sections
   );
   assert.equal(/Create.*Admin|Add.*Admin|Promote/i.test(settingsJsx), false, "Must never expose create/promote admin UI");
 });
+
+test("Super Admin Forgot Password reuses PasswordWorkflowModal cleanly with dedicated routes and modal link", () => {
+  const saModalJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "security", "SuperAdminLoginModal.jsx"),
+    "utf8"
+  );
+  assert.match(saModalJsx, /\/super-admin\/forgot-password/);
+  assert.match(saModalJsx, /Forgot password\?/);
+
+  const saForgotJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "auth", "SuperAdminForgotPasswordPage.jsx"),
+    "utf8"
+  );
+  assert.match(saForgotJsx, /PasswordWorkflowModal/);
+  assert.match(saForgotJsx, /accountScope="super_admin"/);
+
+  const pwModalJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "security", "PasswordWorkflowModal.jsx"),
+    "utf8"
+  );
+  assert.match(pwModalJsx, /superAdminService/);
+  assert.match(pwModalJsx, /accountScope === "super_admin"/);
+
+  const appJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "App.jsx"),
+    "utf8"
+  );
+  assert.match(appJsx, /path="\/super-admin\/forgot-password"/);
+  assert.match(appJsx, /path="\/super-admin\/reset-password"/);
+});

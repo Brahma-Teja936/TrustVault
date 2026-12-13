@@ -4,11 +4,12 @@ from datetime import timedelta
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.database.connection import get_client, run_in_transaction
 from app.services.audit_service import record_event
 from app.services.auth_service import _DUMMY_HASH, create_user, hash_password, verify_password
 from app.services.notification_service import create_notification
 from app.services.security_question_service import _ensure_utc, _hash_token, normalize_security_answer
-from app.utils.validators import iso_utc, utc_now, validate_email
+from app.utils.validators import iso_utc, utc_now, validate_email, validate_password
 
 SUPER_ADMIN_SECURITY_QUESTIONS = [
     {"id": "saq1", "question": "What was the name of the first organization where you held a professional role?"},
@@ -623,3 +624,386 @@ def update_super_admin_security_questions(
         200,
         None,
     )
+
+
+def start_super_admin_forgot_password(db, *, email_raw: str) -> tuple[dict, int, str | None]:
+    """
+    Step 1 of Super Admin Forgot Password recovery:
+    Validates email format, enforces strict `role == 'super_admin'` isolation without
+    disclosing account existence, and issues a single-use hashed recovery challenge.
+    """
+    clean_email, email_err = validate_email(email_raw)
+    if email_err or not clean_email:
+        return {}, 400, email_err or "Please enter a valid email address."
+
+    sa = db.users.find_one({"email": clean_email})
+    generic_msg = "If this account is eligible for Super Admin recovery, please answer both configured security questions."
+    if (
+        sa is None
+        or sa.get("role") != "super_admin"
+        or not sa.get("is_active", False)
+        or not is_super_admin_sq_configured(sa)
+    ):
+        return {"eligible": False, "questions": None, "message": generic_msg}, 200, None
+
+    now = utc_now()
+    locked_until = _ensure_utc(sa.get("sa_recovery_locked_until"))
+    if locked_until and locked_until > now:
+        remaining = max(1, int((locked_until - now).total_seconds()))
+        return (
+            {
+                "eligible": False,
+                "locked": True,
+                "retry_after_seconds": remaining,
+                "questions": None,
+            },
+            429,
+            f"Super Admin password recovery is temporarily locked for {SA_LOCKOUT_MINUTES} minutes after 3 incorrect attempts.",
+        )
+
+    challenge_id = secrets.token_urlsafe(24)
+    challenge_hash = _hash_token(challenge_id)
+    db.users.update_one(
+        {"_id": sa["_id"], "role": "super_admin"},
+        {
+            "$set": {
+                "sa_recovery_challenge_hash": challenge_hash,
+                "sa_recovery_challenge_expires_at": now + timedelta(minutes=SA_AUTH_TOKEN_MINUTES),
+                "updated_at": now,
+            }
+        },
+    )
+
+    sq = sa["super_admin_sq"]
+    return (
+        {
+            "eligible": True,
+            "locked": False,
+            "challenge_id": challenge_id,
+            "questions": {
+                "q1_text": sq["q1_text"],
+                "q2_text": sq["q2_text"],
+                "predefined_question": sq["q1_text"],
+                "custom_question": sq["q2_text"],
+            },
+            "message": generic_msg,
+        },
+        200,
+        None,
+    )
+
+
+def verify_super_admin_forgot_password_answers(
+    db,
+    *,
+    email_raw: str,
+    a1_raw: str,
+    a2_raw: str,
+    challenge_id: str | None = None,
+    request_id: str | None = None,
+) -> tuple[dict | None, int, str | None]:
+    """
+    Step 2 of Super Admin Forgot Password recovery:
+    Verifies both configured Super Admin security answers with 3-strike 15-minute lockout
+    and issues a single-use hashed Super Admin reset token.
+    """
+    clean_email, email_err = validate_email(email_raw)
+    if email_err or not clean_email:
+        return None, 400, email_err or "Please enter a valid email address."
+
+    ans1, err1 = normalize_security_answer(a1_raw)
+    ans2, err2 = normalize_security_answer(a2_raw)
+    if err1 or err2:
+        return None, 400, "Both security question answers are required."
+
+    sa = db.users.find_one({"email": clean_email})
+    if (
+        sa is None
+        or sa.get("role") != "super_admin"
+        or not sa.get("is_active", False)
+        or not is_super_admin_sq_configured(sa)
+    ):
+        return None, 403, "Unable to verify Super Admin security answers."
+
+    now = utc_now()
+    locked_until = _ensure_utc(sa.get("sa_recovery_locked_until"))
+    if locked_until and locked_until > now:
+        remaining = max(1, int((locked_until - now).total_seconds()))
+        return (
+            {"locked": True, "retry_after_seconds": remaining},
+            429,
+            f"Super Admin password recovery is locked for {SA_LOCKOUT_MINUTES} minutes due to 3 consecutive failed attempts.",
+        )
+
+    if locked_until and locked_until <= now:
+        db.users.update_one(
+            {"_id": sa["_id"]},
+            {"$set": {"sa_recovery_failed_attempts": 0, "sa_recovery_locked_until": None}},
+        )
+
+    stored_challenge_hash = sa.get("sa_recovery_challenge_hash") or ""
+    challenge_exp = _ensure_utc(sa.get("sa_recovery_challenge_expires_at"))
+    if (
+        not isinstance(challenge_id, str)
+        or not challenge_id.strip()
+        or not stored_challenge_hash
+        or not challenge_exp
+        or challenge_exp <= now
+        or not hmac.compare_digest(_hash_token(challenge_id.strip()), stored_challenge_hash)
+    ):
+        return None, 403, "Super Admin recovery session was cancelled or expired. Please start again."
+
+    sq = sa["super_admin_sq"]
+    a1_ok = verify_password(ans1, sq.get("a1_hash", ""))
+    a2_ok = verify_password(ans2, sq.get("a2_hash", ""))
+
+    if not (a1_ok and a2_ok):
+        updated = db.users.find_one_and_update(
+            {"_id": sa["_id"]},
+            {"$inc": {"sa_recovery_failed_attempts": 1}, "$set": {"updated_at": now}},
+            return_document=ReturnDocument.AFTER,
+        )
+        attempts = int((updated or {}).get("sa_recovery_failed_attempts", 1))
+        record_event(
+            db,
+            action="PASSWORD_RESET_FAILED",
+            outcome="DENIED",
+            actor_id=sa["_id"],
+            actor_role="super_admin",
+            target_user_id=sa["_id"],
+            request_id=request_id,
+            details={"scope": "super_admin_recovery", "attempt_number": attempts},
+        )
+        if attempts >= SA_MAX_ATTEMPTS:
+            lock_until = now + timedelta(minutes=SA_LOCKOUT_MINUTES)
+            db.users.update_one(
+                {"_id": sa["_id"]},
+                {
+                    "$set": {
+                        "sa_recovery_locked_until": lock_until,
+                        "sa_recovery_verified": False,
+                        "sa_recovery_reset_token_hash": None,
+                        "sa_recovery_reset_expires_at": None,
+                        "sa_recovery_challenge_hash": None,
+                        "sa_recovery_challenge_expires_at": None,
+                    }
+                },
+            )
+            record_event(
+                db,
+                action="PASSWORD_RECOVERY_LOCKED",
+                outcome="DENIED",
+                actor_id=sa["_id"],
+                actor_role="super_admin",
+                target_user_id=sa["_id"],
+                request_id=request_id,
+                details={"scope": "super_admin_recovery", "lockout_minutes": SA_LOCKOUT_MINUTES, "failed_attempts": attempts},
+            )
+            create_notification(
+                db,
+                recipient_id=sa["_id"],
+                notif_type="PASSWORD_RECOVERY_LOCKED",
+                category="Security Alerts",
+                title="Super Admin password recovery locked",
+                message=f"Security alert: Super Admin password recovery was locked for {SA_LOCKOUT_MINUTES} minutes after 3 failed security answer attempts.",
+            )
+            return (
+                {"locked": True, "retry_after_seconds": SA_LOCKOUT_MINUTES * 60},
+                429,
+                f"Maximum security-answer attempts exceeded. Super Admin recovery is locked for {SA_LOCKOUT_MINUTES} minutes.",
+            )
+
+        remaining_attempts = SA_MAX_ATTEMPTS - attempts
+        return (
+            {"locked": False, "attempts_remaining": remaining_attempts},
+            403,
+            f"Incorrect security answers. {remaining_attempts} attempt(s) remaining before temporary lockout.",
+        )
+
+    reset_token = secrets.token_urlsafe(32)
+    token_hash = _hash_token(reset_token)
+    expires_at = now + timedelta(minutes=SA_AUTH_TOKEN_MINUTES)
+    db.users.update_one(
+        {"_id": sa["_id"], "role": "super_admin"},
+        {
+            "$set": {
+                "sa_recovery_failed_attempts": 0,
+                "sa_recovery_locked_until": None,
+                "sa_recovery_verified": True,
+                "sa_recovery_reset_token_hash": token_hash,
+                "sa_recovery_reset_expires_at": expires_at,
+                "sa_recovery_challenge_hash": None,
+                "sa_recovery_challenge_expires_at": None,
+                "updated_at": now,
+            }
+        },
+    )
+    return {"verified": True, "reset_token": reset_token}, 200, None
+
+
+def validate_super_admin_reset_token(
+    db,
+    *,
+    email_raw: str,
+    reset_token: str,
+) -> tuple[bool, int, str]:
+    clean_email, email_err = validate_email(email_raw)
+    if email_err or not clean_email:
+        return False, 400, email_err or "Valid Super Admin email is required."
+    if not isinstance(reset_token, str) or not reset_token.strip():
+        return False, 400, "Valid Super Admin reset token is required."
+
+    sa = db.users.find_one({"email": clean_email})
+    if sa is None or sa.get("role") != "super_admin" or not sa.get("is_active", False):
+        return False, 403, "Invalid or expired Super Admin reset token."
+
+    now = utc_now()
+    locked_until = _ensure_utc(sa.get("sa_recovery_locked_until"))
+    if locked_until and locked_until > now:
+        return False, 429, f"Super Admin password recovery is locked for {SA_LOCKOUT_MINUTES} minutes."
+
+    stored_hash = sa.get("sa_recovery_reset_token_hash") or ""
+    expires_at = _ensure_utc(sa.get("sa_recovery_reset_expires_at"))
+    if (
+        not sa.get("sa_recovery_verified")
+        or not stored_hash
+        or not expires_at
+        or expires_at <= now
+        or not hmac.compare_digest(_hash_token(reset_token.strip()), stored_hash)
+    ):
+        return False, 403, "Super Admin reset token is invalid, expired, or already used."
+
+    return True, 200, "Super Admin reset token is valid."
+
+
+def complete_super_admin_forgot_password_reset(
+    db,
+    *,
+    email_raw: str,
+    reset_token: str,
+    new_password: str,
+    confirm_password: str | None = None,
+    request_id: str | None = None,
+) -> tuple[bool, int, str]:
+    """
+    Step 3 of Super Admin Forgot Password recovery:
+    Validates token, enforces password policy, atomically updates hash, consumes token,
+    revokes all outstanding sessions/auth tokens, and logs audit event without auto-login.
+    """
+    if confirm_password is not None and new_password != confirm_password:
+        return False, 400, "Passwords do not match."
+
+    pw_err = validate_password(new_password or "")
+    if pw_err:
+        return False, 400, pw_err
+
+    ok_tok, tok_code, tok_msg = validate_super_admin_reset_token(
+        db, email_raw=email_raw, reset_token=reset_token
+    )
+    if not ok_tok:
+        return False, tok_code, tok_msg
+
+    clean_email, _ = validate_email(email_raw)
+    sa = db.users.find_one({"email": clean_email, "role": "super_admin", "is_active": True})
+    if sa is None:
+        return False, 403, "Invalid or expired Super Admin reset token."
+
+    now = utc_now()
+    stored_hash = sa.get("sa_recovery_reset_token_hash") or ""
+    new_pw_hash = hash_password(new_password)
+    client = get_client()
+
+    def _commit(session):
+        updated = db.users.find_one_and_update(
+            {
+                "_id": sa["_id"],
+                "role": "super_admin",
+                "sa_recovery_verified": True,
+                "sa_recovery_reset_token_hash": stored_hash,
+            },
+            {
+                "$set": {
+                    "password_hash": new_pw_hash,
+                    "password_updated_at": now,
+                    "updated_at": now,
+                    "sa_recovery_verified": False,
+                    "sa_recovery_reset_token_hash": None,
+                    "sa_recovery_reset_expires_at": None,
+                    "sa_recovery_challenge_hash": None,
+                    "sa_recovery_challenge_expires_at": None,
+                    "sa_recovery_failed_attempts": 0,
+                    "sa_recovery_locked_until": None,
+                    "sa_failed_attempts": 0,
+                    "sa_locked_until": None,
+                },
+                "$inc": {"session_version": 1},
+            },
+            return_document=ReturnDocument.AFTER,
+            session=session,
+        )
+        if updated is None:
+            return False
+
+        db.super_admin_auth_sessions.delete_many({"user_id": sa["_id"]}, session=session)
+        record_event(
+            db,
+            action="PASSWORD_RESET_COMPLETED",
+            outcome="SUCCESS",
+            actor_id=sa["_id"],
+            actor_role="super_admin",
+            target_user_id=sa["_id"],
+            request_id=request_id,
+            details={"scope": "super_admin_recovery", "sessions_invalidated": True},
+            session=session,
+        )
+        create_notification(
+            db,
+            recipient_id=sa["_id"],
+            notif_type="PASSWORD_RESET_COMPLETED",
+            category="Security Alerts",
+            title="Super Admin password reset completed",
+            message="Your Super Admin password was reset and all previous active sessions were signed out.",
+            session=session,
+        )
+        return True
+
+    ok = run_in_transaction(client, _commit)
+    if not ok:
+        return False, 403, "Super Admin recovery session already used or expired."
+    return True, 200, "Your Super Admin password has been reset successfully. Please sign in using your new password."
+
+
+def cancel_super_admin_forgot_password(
+    db,
+    *,
+    email_raw: str | None = None,
+    reset_token: str | None = None,
+    challenge_id: str | None = None,
+) -> dict:
+    """Clear pending Super Admin recovery challenge/reset tokens without touching attempt/lockout counters."""
+    now = utc_now()
+    query: dict | None = None
+    if isinstance(email_raw, str) and email_raw.strip():
+        clean_email, email_err = validate_email(email_raw)
+        if not email_err and clean_email:
+            query = {"email": clean_email, "role": "super_admin"}
+    if query is None and isinstance(reset_token, str) and reset_token.strip():
+        query = {"sa_recovery_reset_token_hash": _hash_token(reset_token.strip()), "role": "super_admin"}
+    if query is None and isinstance(challenge_id, str) and challenge_id.strip():
+        query = {"sa_recovery_challenge_hash": _hash_token(challenge_id.strip()), "role": "super_admin"}
+
+    if query is not None:
+        db.users.update_one(
+            query,
+            {
+                "$set": {
+                    "sa_recovery_verified": False,
+                    "sa_recovery_reset_token_hash": None,
+                    "sa_recovery_reset_expires_at": None,
+                    "sa_recovery_challenge_hash": None,
+                    "sa_recovery_challenge_expires_at": None,
+                    "updated_at": now,
+                }
+            },
+        )
+    return {"cancelled": True}

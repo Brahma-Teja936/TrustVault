@@ -39,6 +39,32 @@ export const superAdminService = {
     return res.data;
   },
 
+  async forgotPassword(email) {
+    const res = await apiClient.post("/api/admin/auth/forgot-password", { email });
+    return res.data;
+  },
+
+  async verifyRecoveryAnswers(payload) {
+    const res = await apiClient.post("/api/admin/auth/forgot-password/verify", payload);
+    return res.data;
+  },
+
+  async cancelForgotPasswordRecovery(payload) {
+    const res = await apiClient.post("/api/admin/auth/forgot-password/cancel", payload);
+    return res.data;
+  },
+
+  async validateResetToken(payload) {
+    const res = await apiClient.post("/api/admin/auth/reset-password/validate", payload);
+    return res.data;
+  },
+
+  async resetPassword(payload) {
+    const res = await apiClient.post("/api/admin/auth/reset-password", payload);
+    setCsrfToken(null);
+    return res.data;
+  },
+
   // 1. Dashboard Overview
   async getDashboardSummary() {
     const res = await apiClient.get("/api/admin/dashboard/summary");
