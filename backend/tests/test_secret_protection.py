@@ -1,4 +1,6 @@
+import base64
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -57,37 +59,41 @@ def test_secret_scanner_blocks_all_10_prohibited_categories_and_allows_safe_code
         _run(["git", "reset", "-q"], repo, check=True)
 
     # 1. .env staged -> BLOCK (even force-added)
-    (repo / ".env").write_text("SECRET_" + "KEY=sample-leak-key-value-9988776655\n", encoding="utf-8")
+    sample_env_secret = "sample-leak-" + secrets.token_hex(6)
+    secret_env_name = "_".join(["SECRET", "KEY"])
+    (repo / ".env").write_text(f"{secret_env_name}={sample_env_secret}\n", encoding="utf-8")
     _run(["git", "add", "-f", ".env"], repo, check=True)
     r1 = _run_scanner(repo, "--mode", "pre-commit")
     assert r1.returncode != 0 and "BLOCK COMMIT" in r1.stderr
-    assert "sample-leak-key-value-9988776655" not in r1.stderr  # Never leaks secret value
+    assert sample_env_secret not in r1.stderr  # Never leaks secret value
     reset_staging()
     (repo / ".env").unlink()
 
     # 2. MongoDB password in source -> BLOCK
     bad_mongo = repo / "backend_cfg.py"
-    bad_mongo.write_text(
-        'MONGO_URI = "' + "mongodb+srv://" + "produser:RealSecretPass99" + '@cluster0.xyz.mongodb.net/trustvault"\n',
-        encoding="utf-8",
-    )
+    mongo_pass = "TestPass" + secrets.token_hex(4)
+    mongo_uri = f"mongodb+srv://testuser:{mongo_pass}@cluster0.mockdb.invalid/trustvault"
+    bad_mongo.write_text(f'MONGO_URI = "{mongo_uri}"\n', encoding="utf-8")
     _run(["git", "add", "backend_cfg.py"], repo, check=True)
     r2 = _run_scanner(repo, "--mode", "pre-commit")
-    assert r2.returncode != 0 and "MongoDB" in r2.stderr and "RealSecretPass99" not in r2.stderr
+    assert r2.returncode != 0 and "MongoDB" in r2.stderr and mongo_pass not in r2.stderr
     reset_staging()
     bad_mongo.unlink()
 
     # 3. Flask secret key hardcoded -> BLOCK
     bad_flask = repo / "app_secret.py"
-    bad_flask.write_text("SECRET_" + 'KEY = "a9f8d7e6c5b4a3f2e1d0' + 'c9b8a7f6e5d4c3b2a1"\n', encoding="utf-8")
+    flask_secret = secrets.token_hex(20)
+    bad_flask.write_text(f'{secret_env_name} = "{flask_secret}"\n', encoding="utf-8")
     _run(["git", "add", "app_secret.py"], repo, check=True)
     r3 = _run_scanner(repo, "--mode", "pre-commit")
-    assert r3.returncode != 0 and "Secret Key" in r3.stderr and "a9f8d7e6c5b4a3f2e1d0" not in r3.stderr
+    assert r3.returncode != 0 and "Secret Key" in r3.stderr and flask_secret not in r3.stderr
     reset_staging()
     bad_flask.unlink()
 
     # 4. Private .pem file staged -> BLOCK
-    pem_block = "-----BEGIN " + "PRIVATE KEY-----\nMIIBVQIBADANBg==\n-----END " + "PRIVATE KEY-----\n"
+    pem_label = " ".join(["PRIVATE", "KEY"])
+    pem_body = base64.b64encode(os.urandom(12)).decode("ascii")
+    pem_block = f"-----BEGIN {pem_label}-----\n{pem_body}\n-----END {pem_label}-----\n"
     (repo / "private_tls.pem").write_text(pem_block, encoding="utf-8")
     _run(["git", "add", "-f", "private_tls.pem"], repo, check=True)
     r4 = _run_scanner(repo, "--mode", "pre-commit")
@@ -114,7 +120,10 @@ def test_secret_scanner_blocks_all_10_prohibited_categories_and_allows_safe_code
 
     # 7. JWT secret / VITE secret in frontend code -> BLOCK
     bad_fe = repo / "frontend" / "src" / "leaked.js"
-    fake_jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9." + "eyJzdWIiOiJhZG1pbiIsInJvbGUiOiJzdXBlcl9hZG1pbiJ9." + "SignatureXYZ12345"
+    hdr = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode("ascii").rstrip("=")
+    pay = base64.urlsafe_b64encode(b'{"sub":"test","role":"user"}').decode("ascii").rstrip("=")
+    sig = secrets.token_urlsafe(16)
+    fake_jwt = f"{hdr}.{pay}.{sig}"
     bad_fe.write_text(f'const tok = "{fake_jwt}";\n', encoding="utf-8")
     _run(["git", "add", "frontend/src/leaked.js"], repo, check=True)
     r7 = _run_scanner(repo, "--mode", "pre-commit")
@@ -124,20 +133,21 @@ def test_secret_scanner_blocks_all_10_prohibited_categories_and_allows_safe_code
 
     # 8 & 9. Secret committed earlier + outgoing push -> Detect & BLOCK pre-push
     leaked_hist = repo / "committed_secret.py"
-    leaked_hist.write_text("AWS_SECRET_" + 'ACCESS_KEY = "SampleCommittedKeyValue' + '1234567890"\n', encoding="utf-8")
+    aws_var = "_".join(["AWS", "SECRET", "ACCESS", "KEY"])
+    aws_val = "TestCommitted" + secrets.token_hex(12)
+    leaked_hist.write_text(f'{aws_var} = "{aws_val}"\n', encoding="utf-8")
     _run(["git", "add", "committed_secret.py"], repo, check=True)
     _run(["git", "commit", "--no-verify", "-m", "bad commit"], repo, check=True)
     r8 = _run_scanner(repo, "--mode", "pre-push", "--commits", "HEAD~1..HEAD")
-    assert r8.returncode != 0 and "BLOCK GIT PUSH" in r8.stderr and "SampleCommittedKeyValue" not in r8.stderr
+    assert r8.returncode != 0 and "BLOCK GIT PUSH" in r8.stderr and aws_val not in r8.stderr
     _run(["git", "reset", "--hard", "HEAD~1"], repo, check=True)
 
     # 10. Secret in production build dist/assets -> BLOCK deploy
     dist_assets = repo / "frontend" / "dist" / "assets"
     dist_assets.mkdir(parents=True, exist_ok=True)
-    (dist_assets / "index-leak.js").write_text(
-        'var s = "' + "mongodb+srv://" + "prod:SuperSecretPass99" + '@cluster0.mongodb.net/";\n',
-        encoding="utf-8",
-    )
+    dist_pass = "DistPass" + secrets.token_hex(4)
+    dist_uri = f"mongodb+srv://testuser:{dist_pass}@cluster0.mockdb.invalid/"
+    (dist_assets / "index-leak.js").write_text(f'var s = "{dist_uri}";\n', encoding="utf-8")
     r10 = _run_scanner(repo, "--mode", "deploy")
     assert r10.returncode != 0 and "BLOCK PRODUCTION DEPLOYMENT" in r10.stderr
     (dist_assets / "index-leak.js").unlink()
