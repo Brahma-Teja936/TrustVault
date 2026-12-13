@@ -64,8 +64,8 @@ TrustVault is a confidential document-sharing web application built as a Flask 3
 
 ## 6. Verified Security Testing Evidence
 
-- **Full Isolated Backend Suite** (`pytest --cov=app --cov-report=term-missing -v`): **73 passed in 46.32s** (**82% total statement coverage**, `6,445` statements, `1,135` missed).
-- **Frontend Contract Tests** (`npm test`): **18/18 passed** (`969.13 ms`).
+- **Full Isolated Backend Suite** (`pytest --cov=app --cov-report=term-missing -v`): **75 passed in 44.25s** (**82% total statement coverage**, `6,454` statements, `1,136` missed), including cross-origin CORS preflight header enforcement and post-share document locking (`423`/`403`/`200`/`404`).
+- **Frontend Contract Tests** (`npm test`): **18/18 passed** (`1,471.17 ms`).
 - **Frontend Production Build** (`npm run build`): Built cleanly (`2,890` modules, `0` source maps, `0` leaks).
 - **Automated Secret & Deploy Gates** (`scripts/security_scan.py` & `gitleaks v8.30.1`): `0` blocking findings (`pre-commit`, `ci --skip-dist`, `deploy`); local `gitleaks.exe dir --config .gitleaks.toml` reported `no leaks found` across `backend/tests`, `backend/app/routes`, `backend/app/services/archive_service.py`, `backend/app/services/document_lock_service.py`, `frontend/src`, and `docs`.
 - **Not Executed Here:** Live MongoDB Atlas (`USE_REAL_MONGO=true`) test run was not re-run in this offline sandbox (`29/29` passed in earlier Epoch Entry 15), and live Vercel/Render production URLs remain **NOT TESTED** without live deployment URLs/credentials.

@@ -35,5 +35,10 @@ export function formatShortDate(isoString) {
 }
 
 export function extractErrorMessage(err, fallback = "Something went wrong. Please try again.") {
-  return err?.response?.data?.error || err?.message || fallback;
+  const apiMsg = err?.response?.data?.error || err?.response?.data?.message;
+  if (apiMsg) return apiMsg;
+  if (!err?.response && (err?.code === "ERR_NETWORK" || err?.message === "Network Error")) {
+    return "Unable to reach the TrustVault server. Please verify the backend service is running and try again.";
+  }
+  return err?.message || fallback;
 }

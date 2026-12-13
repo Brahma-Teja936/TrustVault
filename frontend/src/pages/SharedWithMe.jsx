@@ -13,7 +13,7 @@ import { DropdownMenu } from "../components/common/DropdownMenu";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
-import { DocumentPasswordPromptModal } from "../components/documents/DocumentLockModals";
+import { classifyDocumentAccessError, DocumentPasswordPromptModal } from "../components/documents/DocumentLockModals";
 import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
@@ -96,12 +96,18 @@ export function SharedWithMe() {
       setPwPromptDoc(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      const status = err?.response?.status;
-      if (status === 423 || (status === 403 && doc.is_locked)) {
+      const classified = classifyDocumentAccessError(err, doc.is_locked);
+      if (classified.kind === "password_required") {
+        setDocs((prev) => prev.map((d) => (d.id === doc.id ? { ...d, is_locked: true } : d)));
+        setPwPromptDoc({ ...doc, is_locked: true });
+        setPwPromptError("");
+      } else if (classified.kind === "password_error") {
         setPwPromptDoc(doc);
-        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+        setPwPromptError(classified.message);
       } else {
-        toast.error(extractErrorMessage(err, "Download denied by server."));
+        setPwPromptDoc(null);
+        setPwPromptError("");
+        toast.error(classified.message);
       }
     } finally {
       setPwPromptLoading(false);

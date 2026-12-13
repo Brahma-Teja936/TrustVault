@@ -20,7 +20,10 @@ import { SearchFilterBar } from "../components/common/SearchFilterBar";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { LockedBadge } from "../components/common/Badges";
-import { DocumentPasswordPromptModal } from "../components/documents/DocumentLockModals";
+import {
+  classifyDocumentAccessError,
+  DocumentPasswordPromptModal,
+} from "../components/documents/DocumentLockModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
 export function ArchivePage() {
@@ -35,6 +38,8 @@ export function ArchivePage() {
   const [configured, setConfigured] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [documents, setDocuments] = useState([]);
+  const [loadingDocs, setLoadingDocs] = useState(false);
+  const [docsError, setDocsError] = useState("");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [restoringId, setRestoringId] = useState("");
@@ -76,6 +81,8 @@ export function ArchivePage() {
     revokePreview();
     setUnlocked(false);
     setDocuments([]);
+    setLoadingDocs(false);
+    setDocsError("");
     setPassword("");
     setConfirmPassword("");
     setPwPromptDoc(null);
@@ -110,15 +117,19 @@ export function ArchivePage() {
     archiveService
       .getStatus(null, controller.signal)
       .then((status) => {
-        setConfigured(Boolean(status?.configured ?? status?.archive_password_configured));
+        if (!controller.signal.aborted) {
+          setConfigured(Boolean(status?.configured ?? status?.archive_password_configured));
+        }
       })
       .catch((err) => {
-        if (err?.name !== "CanceledError" && err?.name !== "AbortError") {
+        if (!controller.signal.aborted && err?.name !== "CanceledError" && err?.name !== "AbortError") {
           setError(extractErrorMessage(err, "Unable to load Archive status."));
         }
       })
       .finally(() => {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       });
 
     const handlePageLeave = () => {
@@ -140,15 +151,36 @@ export function ArchivePage() {
     };
   }, [clearUnlockedMemory, lockArchiveNow]);
 
-  const fetchArchiveDocs = useCallback(
-    async (grantToken) => {
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
+  const fetchArchiveDocs = useCallback(async (grantToken) => {
+    if (!grantToken) return false;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    setLoadingDocs(true);
+    setDocsError("");
+    try {
       const list = await archiveService.listDocuments(grantToken, controller.signal);
-      setDocuments(list);
-    },
-    []
-  );
+      if (!controller.signal.aborted) {
+        setDocuments(list);
+      }
+      return true;
+    } catch (err) {
+      if (controller.signal.aborted || err?.name === "CanceledError" || err?.name === "AbortError") {
+        return false;
+      }
+      if (err?.response?.status === 403 || err?.response?.status === 401) {
+        grantTokenRef.current = null;
+        clearUnlockedMemory();
+        setError(extractErrorMessage(err, "Archive is locked. Please verify your Archive password."));
+      } else {
+        setDocsError(extractErrorMessage(err, "Unable to load archived documents."));
+      }
+      return false;
+    } finally {
+      if (!controller.signal.aborted) {
+        setLoadingDocs(false);
+      }
+    }
+  }, [clearUnlockedMemory]);
 
   const handleSetupPassword = async (e) => {
     e.preventDefault();
@@ -158,21 +190,24 @@ export function ArchivePage() {
       return;
     }
     setSubmitting(true);
+    let setupGrant = null;
     try {
       const res = await archiveService.setupPassword({ password, confirmPassword });
-      const grant = res?.grant_token || res?.archive_grant;
-      if (!grant) throw new Error("Archive unlock token missing.");
-      grantTokenRef.current = grant;
+      setupGrant = res?.grant_token || res?.archive_grant;
+      if (!setupGrant) throw new Error("Archive unlock token missing.");
+      grantTokenRef.current = setupGrant;
       setConfigured(true);
       setUnlocked(true);
       setPassword("");
       setConfirmPassword("");
-      await fetchArchiveDocs(grant);
       toast.success("Archive password configured and unlocked.");
     } catch (err) {
       setError(extractErrorMessage(err, "Failed to configure Archive password."));
     } finally {
       setSubmitting(false);
+    }
+    if (setupGrant) {
+      await fetchArchiveDocs(setupGrant);
     }
   };
 
@@ -180,20 +215,23 @@ export function ArchivePage() {
     e.preventDefault();
     setError("");
     setSubmitting(true);
+    let unlockGrant = null;
     try {
       const res = await archiveService.unlock({ password });
-      const grant = res?.grant_token || res?.archive_grant;
-      if (!grant) throw new Error("Archive unlock token missing.");
-      grantTokenRef.current = grant;
+      unlockGrant = res?.grant_token || res?.archive_grant;
+      if (!unlockGrant) throw new Error("Archive unlock token missing.");
+      grantTokenRef.current = unlockGrant;
       setUnlocked(true);
       setPassword("");
-      await fetchArchiveDocs(grant);
     } catch (err) {
       grantTokenRef.current = null;
       setUnlocked(false);
       setError(extractErrorMessage(err, "Incorrect Archive password."));
     } finally {
       setSubmitting(false);
+    }
+    if (unlockGrant) {
+      await fetchArchiveDocs(unlockGrant);
     }
   };
 
@@ -268,15 +306,24 @@ export function ArchivePage() {
       setPwPromptDoc(null);
     } catch (err) {
       const status = err?.response?.status;
-      if (status === 423 || (status === 403 && doc.is_locked && err?.response?.data?.archive_locked !== true)) {
-        setPwPromptDoc(doc);
-        setPwPromptAction(action);
-        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
-      } else if (status === 403 || status === 401) {
+      if (err?.response?.data?.archive_locked === true || status === 401) {
         lockArchiveNow("grant_expired", false);
         toast.error("Archive session locked. Re-enter your Archive password.");
       } else {
-        toast.error(extractErrorMessage(err, "Failed to open archived document."));
+        const classified = classifyDocumentAccessError(err, doc.is_locked);
+        if (classified.kind === "password_required") {
+          setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, is_locked: true } : d)));
+          setPwPromptDoc({ ...doc, is_locked: true });
+          setPwPromptAction(action);
+          setPwPromptError("");
+        } else if (classified.kind === "password_error") {
+          setPwPromptDoc(doc);
+          setPwPromptAction(action);
+          setPwPromptError(classified.message);
+        } else {
+          setPwPromptDoc(null);
+          toast.error(classified.message);
+        }
       }
     } finally {
       setPwPromptLoading(false);
@@ -466,7 +513,26 @@ export function ArchivePage() {
             searchPlaceholder="Search archived documents by filename..."
           />
 
-          {filtered.length === 0 ? (
+          {docsError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-[#FFF2F0] px-4 py-3 text-sm text-rose-700 flex items-center justify-between gap-3"
+            >
+              <span>{docsError}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fetchArchiveDocs(grantTokenRef.current)}
+                disabled={loadingDocs}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {loadingDocs ? (
+            <LoadingSkeleton rows={4} />
+          ) : filtered.length === 0 ? (
             <EmptyState
               icon={ArchiveIcon}
               title={documents.length === 0 ? "Your Archive is empty" : "No matching archived documents"}

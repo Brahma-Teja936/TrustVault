@@ -144,7 +144,7 @@ Frontend serves on `http://localhost:5173` (Vite proxies `/api/*` to `http://127
 cd backend
 .\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing -v
 ```
-- **Latest verified local result (isolated `mongomock` + `_MockGridFSBucket`):** **73 passed in 46.32s** (**82% total backend statement coverage**, `6,445` statements, `1,135` missed).
+- **Latest verified local result (isolated `mongomock` + `_MockGridFSBucket`):** **75 passed in 44.25s** (**82% total backend statement coverage**, `6,454` statements, `1,136` missed).
 - **Historical live MongoDB Atlas test run (`USE_REAL_MONGO=true`, `trustvault_test` recorded in `PROMPTS.md` Entry 15 prior to recent Super Admin additions):** `29 passed in 165.19s` against real `GridFSBucket` and replica-set transactions.
 
 ### Frontend Tests & Production Build
@@ -153,8 +153,8 @@ cd frontend
 npm test
 npm run build
 ```
-- **Frontend contract tests (`node --test tests/frontend.test.mjs`):** **18/18 passed** (`969.13 ms`).
-- **Production bundle (`vite build`):** **✓ built in 27.05s** (`2,890` modules transformed), `0` source maps, `0` secrets matched in `frontend/dist/`.
+- **Frontend contract tests (`node --test tests/frontend.test.mjs`):** **18/18 passed** (`1,471.17 ms`).
+- **Production bundle (`vite build`):** **✓ built in 33.12s** (`2,890` modules transformed), `0` source maps, `0` secrets matched in `frontend/dist/`.
 
 ### Secret & Pre-Deployment Security Gates
 ```powershell

@@ -144,13 +144,14 @@ def verify_document_password_for_access(
     now = utc_now()
     ok_lock, lock_code, lock_msg = _check_doc_pw_lockout(db, user["_id"], doc["_id"], now=now)
     if not ok_lock:
-        return False, lock_code, lock_msg, {"locked": True, "rate_limited": True}
+        return False, lock_code, lock_msg, {"locked": True, "code": "DOCUMENT_PASSWORD_LOCKED_OUT", "rate_limited": True}
 
     if not verify_password(supplied_password, doc.get("password_hash", "")):
         err_code, err_msg = _record_doc_pw_failure(
             db, user=user, doc=doc, action_context=mode, request_id=request_id
         )
-        return False, err_code, err_msg, {"locked": True}
+        code_str = "DOCUMENT_PASSWORD_LOCKED_OUT" if err_code == 429 else "INCORRECT_DOCUMENT_PASSWORD"
+        return False, err_code, err_msg, {"locked": True, "code": code_str, "rate_limited": err_code == 429}
 
     _reset_doc_pw_attempts(db, user["_id"], doc["_id"])
     record_event(

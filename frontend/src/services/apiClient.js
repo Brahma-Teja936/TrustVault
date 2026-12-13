@@ -56,6 +56,10 @@ let inMemoryCsrfToken = null;
 let csrfTokenPromise = null;
 let sessionRedirectInFlight = false;
 
+export function getInMemoryCsrfToken() {
+  return inMemoryCsrfToken;
+}
+
 export function setCsrfToken(token) {
   inMemoryCsrfToken = token || null;
 }
@@ -107,6 +111,14 @@ apiClient.interceptors.response.use(
   async (error) => {
     const originalConfig = error?.config;
     const status = error?.response?.status;
+    if (typeof Blob !== "undefined" && error?.response?.data instanceof Blob) {
+      try {
+        const text = await error.response.data.text();
+        error.response.data = JSON.parse(text);
+      } catch {
+        // Leave untouched if non-JSON blob
+      }
+    }
     const errText = error?.response?.data?.error || error?.response?.data?.message || "";
 
     if (status === 400 && /csrf/i.test(errText)) {

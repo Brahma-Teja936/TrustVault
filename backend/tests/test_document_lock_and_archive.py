@@ -378,3 +378,135 @@ def test_archive_setup_owner_isolation_autolock_and_restore(app):
         assert db.audit_logs.count_documents({"action": "ARCHIVE_AUTO_LOCKED"}) >= 1
         assert db.audit_logs.count_documents({"action": "DOCUMENT_ARCHIVED"}) == 1
         assert db.audit_logs.count_documents({"action": "DOCUMENT_RESTORED_FROM_ARCHIVE"}) == 1
+
+
+def test_cross_origin_cors_preflight_allows_lock_and_archive_headers():
+    import mongomock
+    from cachelib.simple import SimpleCache
+    from app import create_app
+    from app.config import TestConfig
+
+    class ProdCorsTestConfig(TestConfig):
+        ENV = "production"
+        TESTING = False
+        FRONTEND_URL = "https://trustvault.vercel.app"
+        SESSION_CACHELIB = SimpleCache()
+
+    cors_app = create_app(config_class=ProdCorsTestConfig, mongo_client_override=mongomock.MongoClient())
+    c = cors_app.test_client()
+    origin = "https://trustvault.vercel.app"
+
+    preflights = [
+        ("/api/documents/123456789012345678901234/view", "POST", "content-type,x-csrftoken,x-document-password", "x-document-password"),
+        ("/api/documents/123456789012345678901234/download", "POST", "content-type,x-csrftoken,x-document-password", "x-document-password"),
+        ("/api/archive/documents", "GET", "x-archive-grant", "x-archive-grant"),
+        ("/api/archive/lock", "POST", "content-type,x-csrftoken,x-archive-grant", "x-archive-grant"),
+        ("/api/archive/documents/123456789012345678901234/restore", "POST", "content-type,x-csrftoken,x-archive-grant", "x-archive-grant"),
+        ("/api/archive/documents/123456789012345678901234/view", "POST", "content-type,x-csrftoken,x-archive-grant,x-document-password", "x-archive-grant"),
+    ]
+    for path, method, req_hdrs, expected_hdr in preflights:
+        resp = c.options(
+            path,
+            base_url="https://api.trustvault.onrender.com",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": method,
+                "Access-Control-Request-Headers": req_hdrs,
+            },
+        )
+        assert resp.status_code in (200, 204)
+        assert resp.headers.get("Access-Control-Allow-Origin") == origin
+        allowed = (resp.headers.get("Access-Control-Allow-Headers") or "").lower()
+        assert expected_hdr in allowed, f"{path} missing {expected_hdr} in Allow-Headers: {allowed}"
+
+
+def test_previously_shared_doc_locked_later_enforces_password_and_permissions(app):
+    owner_c, _, owner_csrf = register_and_login(app, "Owner ShareFirst", "owner.sf@example.com", "OwnerPass1!")
+    view_c, view_u, view_csrf = register_and_login(app, "View Recipient", "view.sf@example.com", "ViewPass1!")
+    dl_c, dl_u, dl_csrf = register_and_login(app, "Download Recipient", "dl.sf@example.com", "DlPass1!")
+
+    doc = _upload_doc(owner_c, owner_csrf, "shared_then_locked.txt", b"Shared Prior To Lock")
+    doc_id = doc["id"]
+
+    # Step 1: Share with VIEW and DOWNLOAD recipients BEFORE locking
+    s_view = owner_c.post(
+        "/api/shares",
+        json={"document_id": doc_id, "recipient_email": view_u["email"], "permission": "VIEW"},
+        headers={"X-CSRFToken": owner_csrf},
+    )
+    assert s_view.status_code == 201
+    view_share_id = s_view.get_json()["share"]["id"]
+
+    s_dl = owner_c.post(
+        "/api/shares",
+        json={"document_id": doc_id, "recipient_email": dl_u["email"], "permission": "DOWNLOAD"},
+        headers={"X-CSRFToken": owner_csrf},
+    )
+    assert s_dl.status_code == 201
+
+    # Both can access normally before lock
+    assert view_c.get(f"/api/documents/{doc_id}/view").status_code == 200
+    assert dl_c.get(f"/api/documents/{doc_id}/download").status_code == 200
+
+    # Step 2: Owner locks previously shared document
+    doc_pw = "LateLock9!"
+    assert (
+        owner_c.post(
+            f"/api/documents/{doc_id}/lock",
+            json={"password": doc_pw, "confirm_password": doc_pw},
+            headers={"X-CSRFToken": owner_csrf},
+        ).status_code
+        == 200
+    )
+
+    # Recipients now get 423 DOCUMENT_PASSWORD_REQUIRED when accessing without password
+    r_need_pw = view_c.get(f"/api/documents/{doc_id}/view")
+    assert r_need_pw.status_code == 423
+    assert r_need_pw.get_json()["code"] == "DOCUMENT_PASSWORD_REQUIRED"
+
+    # Wrong password returns 403 INCORRECT_DOCUMENT_PASSWORD (never generic Network Error)
+    r_bad_pw = view_c.post(
+        f"/api/documents/{doc_id}/view",
+        json={"password": "WrongPassword9!"},
+        headers={"X-CSRFToken": view_csrf},
+    )
+    assert r_bad_pw.status_code == 403
+    assert r_bad_pw.get_json()["code"] == "INCORRECT_DOCUMENT_PASSWORD"
+
+    # VIEW recipient with correct password CAN view, CANNOT download (non-password 403)
+    assert (
+        view_c.post(
+            f"/api/documents/{doc_id}/view",
+            json={"password": doc_pw},
+            headers={"X-CSRFToken": view_csrf, "X-Document-Password": doc_pw},
+        ).data
+        == b"Shared Prior To Lock"
+    )
+    dl_blocked = view_c.post(
+        f"/api/documents/{doc_id}/download",
+        json={"password": doc_pw},
+        headers={"X-CSRFToken": view_csrf, "X-Document-Password": doc_pw},
+    )
+    assert dl_blocked.status_code == 403
+    assert dl_blocked.get_json().get("code") != "INCORRECT_DOCUMENT_PASSWORD"
+
+    # DOWNLOAD recipient with correct password CAN download
+    dl_ok = dl_c.post(
+        f"/api/documents/{doc_id}/download",
+        json={"password": doc_pw},
+        headers={"X-CSRFToken": dl_csrf, "X-Document-Password": doc_pw},
+    )
+    assert dl_ok.status_code == 200
+    assert dl_ok.data == b"Shared Prior To Lock"
+
+    # Revoking VIEW recipient immediately blocks even with correct password
+    assert owner_c.delete(f"/api/shares/{view_share_id}", headers={"X-CSRFToken": owner_csrf}).status_code == 200
+    assert (
+        view_c.post(
+            f"/api/documents/{doc_id}/view",
+            json={"password": doc_pw},
+            headers={"X-CSRFToken": view_csrf},
+        ).status_code
+        == 404
+    )
+

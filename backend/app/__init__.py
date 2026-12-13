@@ -82,7 +82,14 @@ def create_app(config_class=Config, mongo_client_override=None):
         app,
         resources={r"/api/*": {"origins": cors_origins}},
         supports_credentials=True,
-        allow_headers=["Content-Type", "X-CSRFToken", "X-CSRF-Token"],
+        allow_headers=[
+            "Content-Type",
+            "X-CSRFToken",
+            "X-CSRF-Token",
+            "X-Document-Password",
+            "X-Archive-Grant",
+        ],
+        expose_headers=["Content-Disposition"],
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     )
 

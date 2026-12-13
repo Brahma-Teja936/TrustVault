@@ -336,6 +336,20 @@ User requested implementing:
 
 ---
 
+## Entry 20 — 2026-12-13 — Fix Document Lock Access & Archive Password Network Errors (CORS Preflight + Error Classification)
+
+### Prompt Summary
+User reported "Network Error" in two flows:
+1. Recipient accessing a previously shared document after the owner enables individual password protection.
+2. User entering the correct Archive password and opening Archive.
+
+### Root Cause Diagnosis & Fix
+- **Root Cause (CORS Preflight Blocking Custom Security Headers):** `cors.init_app(...)` in `backend/app/__init__.py` only allowed `Content-Type`, `X-CSRFToken`, and `X-CSRF-Token`, omitting `X-Document-Password` and `X-Archive-Grant` (plus `expose_headers=["Content-Disposition"]`). Reproducing HTTPS preflights (`OPTIONS`) showed `/api/documents/<id>/view|download` stripped `x-document-password` and `GET /api/archive/documents` returned `Access-Control-Allow-Headers: None`, causing browsers to block both requests with Axios `Network Error` immediately after entering the password.
+- **Secondary Hardening:** Added structured lock error codes (`INCORRECT_DOCUMENT_PASSWORD`, `DOCUMENT_PASSWORD_LOCKED_OUT`) in `document_lock_service.py` / `document_routes.py`; extracted shared `classifyDocumentAccessError` (`DocumentLockModals.jsx`) so `423` opens the prompt cleanly (syncing `is_locked: true`), `403` `Download permission required` never masquerades as a password error, and `apiClient.js` normalizes JSON `Blob` error responses inside its interceptor (allowing CSRF refresh on blob requests too); separated `unlock` verification from `fetchArchiveDocs` loading with StrictMode abort guards in `Archive.jsx`, synchronous `getInMemoryCsrfToken()` fallback in `archiveService.js`, and user-friendly offline connectivity copy in `format.js`.
+- **Verification:** **`75 passed in 44.25s`** (`82%` coverage) with new tests for cross-origin CORS preflights and previously-shared-then-locked recipients; **`18/18 passed`** (`npm test`); **`vite build`** succeeded (`33.12s`, `2,890` modules); `scripts/security_scan.py` & `gitleaks.exe` passed cleanly.
+
+---
+
 ## Entry 18 — 2026-12-13 — Final Read-Only Audit & Comprehensive Remediation
 
 ### Prompt Summary

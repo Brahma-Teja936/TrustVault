@@ -1,4 +1,4 @@
-import { apiClient, ensureCsrfToken } from "./apiClient";
+import { apiClient, ensureCsrfToken, getInMemoryCsrfToken } from "./apiClient";
 
 const API_BASE =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_API_BASE_URL) || "";
@@ -44,7 +44,7 @@ export const archiveService = {
   async lock(grantToken = null, reason = "navigation", { keepalive = false } = {}) {
     if (keepalive && typeof window !== "undefined" && typeof fetch === "function") {
       try {
-        const csrfToken = await ensureCsrfToken();
+        const csrfToken = getInMemoryCsrfToken() || (await ensureCsrfToken());
         const headers = {
           "Content-Type": "application/json",
         };

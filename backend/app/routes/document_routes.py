@@ -172,6 +172,10 @@ def view_document(document_id):
     if err:
         if status_code == 423:
             return error_response(err, 423, locked=True, code="DOCUMENT_PASSWORD_REQUIRED")
+        if status_code == 403 and err and "password" in err.lower():
+            return error_response(err, 403, locked=True, code="INCORRECT_DOCUMENT_PASSWORD")
+        if status_code == 429:
+            return error_response(err, 429, locked=True, code="DOCUMENT_PASSWORD_LOCKED_OUT")
         return error_response(err, status_code)
     return resp
 
@@ -196,6 +200,10 @@ def download_document(document_id):
     if err:
         if status_code == 423:
             return error_response(err, 423, locked=True, code="DOCUMENT_PASSWORD_REQUIRED")
+        if status_code == 403 and err and "password" in err.lower():
+            return error_response(err, 403, locked=True, code="INCORRECT_DOCUMENT_PASSWORD")
+        if status_code == 429:
+            return error_response(err, 429, locked=True, code="DOCUMENT_PASSWORD_LOCKED_OUT")
         return error_response(err, status_code)
     return resp
 

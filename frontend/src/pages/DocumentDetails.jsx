@@ -9,7 +9,11 @@ import { LockedBadge, PermissionBadge, StatusBadge } from "../components/common/
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
-import { DocumentPasswordPromptModal, ManageDocumentLockModal } from "../components/documents/DocumentLockModals";
+import {
+  classifyDocumentAccessError,
+  DocumentPasswordPromptModal,
+  ManageDocumentLockModal,
+} from "../components/documents/DocumentLockModals";
 import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
@@ -95,12 +99,18 @@ export function DocumentDetails() {
       setPwPromptAction(null);
       setViewerOpen(true);
     } catch (err) {
-      const status = err?.response?.status;
-      if (status === 423 || (status === 403 && doc?.is_locked)) {
+      const classified = classifyDocumentAccessError(err, doc?.is_locked);
+      if (classified.kind === "password_required") {
+        setDoc((prev) => (prev ? { ...prev, is_locked: true } : prev));
         setPwPromptAction("view");
-        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+        setPwPromptError("");
+      } else if (classified.kind === "password_error") {
+        setPwPromptAction("view");
+        setPwPromptError(classified.message);
       } else {
-        toast.error(extractErrorMessage(err, "Access denied or revoked."));
+        setPwPromptAction(null);
+        setPwPromptError("");
+        toast.error(classified.message);
       }
     } finally {
       setLoadingView(false);
@@ -129,12 +139,18 @@ export function DocumentDetails() {
       setPwPromptAction(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      const status = err?.response?.status;
-      if (status === 423 || (status === 403 && doc?.is_locked)) {
+      const classified = classifyDocumentAccessError(err, doc?.is_locked);
+      if (classified.kind === "password_required") {
+        setDoc((prev) => (prev ? { ...prev, is_locked: true } : prev));
         setPwPromptAction("download");
-        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+        setPwPromptError("");
+      } else if (classified.kind === "password_error") {
+        setPwPromptAction("download");
+        setPwPromptError(classified.message);
       } else {
-        toast.error(extractErrorMessage(err, "Download denied by server."));
+        setPwPromptAction(null);
+        setPwPromptError("");
+        toast.error(classified.message);
       }
     } finally {
       setPwPromptLoading(false);

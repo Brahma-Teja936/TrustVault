@@ -8,6 +8,7 @@ import {
   buildLoginRedirectUrl,
   shouldHandleGlobal401,
 } from "../src/services/apiClient.js";
+import { extractErrorMessage } from "../src/utils/format.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..", "..");
@@ -548,4 +549,35 @@ test("TrustVault favicon, Archive above Bin sidebar ordering, and Document Lock 
   );
   assert.match(lockModalsJsx, /DocumentPasswordPromptModal/);
   assert.match(lockModalsJsx, /ManageDocumentLockModal/);
+  assert.match(lockModalsJsx, /classifyDocumentAccessError/);
+
+  const apiClientJs = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "services", "apiClient.js"),
+    "utf8"
+  );
+  assert.match(apiClientJs, /getInMemoryCsrfToken/);
+  assert.match(apiClientJs, /instanceof Blob/);
+
+  const formatJs = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "utils", "format.js"),
+    "utf8"
+  );
+  assert.match(formatJs, /ERR_NETWORK/);
+  assert.match(formatJs, /Unable to reach the TrustVault server/);
+
+  assert.equal(
+    extractErrorMessage({ response: { data: { error: "Incorrect document password." } }, message: "Request failed" }),
+    "Incorrect document password."
+  );
+  assert.match(
+    extractErrorMessage({ code: "ERR_NETWORK", message: "Network Error" }),
+    /Unable to reach the TrustVault server/
+  );
+
+  const appInitPy = fs.readFileSync(
+    path.join(rootDir, "backend", "app", "__init__.py"),
+    "utf8"
+  );
+  assert.match(appInitPy, /X-Document-Password/);
+  assert.match(appInitPy, /X-Archive-Grant/);
 });

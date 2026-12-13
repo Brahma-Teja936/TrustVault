@@ -6,6 +6,36 @@ import { documentService } from "../../services/documentService";
 import { useToast } from "../../context/ToastContext";
 import { extractErrorMessage } from "../../utils/format";
 
+/**
+ * Distinguish locked-document challenges (423), password failures (403/429),
+ * and non-password authorization/lifecycle denials (403 download denied, 404 revoked/deleted)
+ * or transport errors (!err.response).
+ */
+export function classifyDocumentAccessError(err, isLockedFlag = false) {
+  const status = err?.response?.status;
+  const code = err?.response?.data?.code;
+  const apiError = String(err?.response?.data?.error || "");
+
+  if (status === 423 || code === "DOCUMENT_PASSWORD_REQUIRED") {
+    return { kind: "password_required", message: "" };
+  }
+  if (
+    code === "INCORRECT_DOCUMENT_PASSWORD" ||
+    code === "DOCUMENT_PASSWORD_LOCKED_OUT" ||
+    status === 429 ||
+    (status === 403 && isLockedFlag && /password/i.test(apiError))
+  ) {
+    return {
+      kind: "password_error",
+      message: extractErrorMessage(err, "Incorrect document password."),
+    };
+  }
+  return {
+    kind: "access_error",
+    message: extractErrorMessage(err, "Access denied or document unavailable."),
+  };
+}
+
 function PasswordInput({ id, label, value, onChange, placeholder, autoComplete = "off" }) {
   const [visible, setVisible] = useState(false);
   return (
