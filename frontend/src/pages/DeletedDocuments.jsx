@@ -100,7 +100,7 @@ export function DeletedDocuments() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Deleted Documents"
+        title="Bin"
         description="Soft-deleted documents retained in private GridFS storage. Restoring returns a document strictly as Private."
         actions={
           <Link to="/documents">
@@ -112,7 +112,7 @@ export function DeletedDocuments() {
       <div className="flex items-start gap-2.5 rounded-2xl border border-[#B6D4EF]/70 bg-[#F0F6FB] px-4 py-3 text-xs text-[#171717]">
         <Info className="w-4 h-4 text-sky-800 shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          Soft deletion immediately revokes all active shares and blocks every recipient.{" "}
+          Moving a document to Bin immediately revokes all active shares and blocks every recipient.{" "}
           <strong>Restoring</strong> moves the document back to <strong>My Documents as Private</strong>{" "}
           without restoring previous permissions. <strong>Permanently deleting</strong> removes both the encrypted GridFS binary and metadata forever while keeping audit logs intact.
         </p>
@@ -124,7 +124,7 @@ export function DeletedDocuments() {
           setSearch(v);
           setPage(1);
         }}
-        searchPlaceholder="Search deleted documents by filename..."
+        searchPlaceholder="Search documents in Bin by filename..."
         filters={[
           {
             key: "sort",
@@ -149,10 +149,10 @@ export function DeletedDocuments() {
       {filtered.length === 0 ? (
         <EmptyState
           icon={Trash2}
-          title={docs.length === 0 ? "No deleted documents" : "No matching deleted records"}
+          title={docs.length === 0 ? "Bin is empty" : "No matching documents in Bin"}
           description={
             docs.length === 0
-              ? "When you delete a document from My Documents, it moves here until you restore or permanently delete it."
+              ? "When you delete a document from My Documents, it moves to Bin until you restore or permanently delete it."
               : "Try clearing your search filter."
           }
           action={

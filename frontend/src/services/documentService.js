@@ -1,6 +1,20 @@
 import { apiClient } from "./apiClient";
 import { emitStorageUpdated } from "./dashboardService";
 
+async function rethrowNormalizedBlobError(err) {
+  const data = err?.response?.data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    try {
+      const text = await data.text();
+      const parsed = JSON.parse(text);
+      err.response.data = parsed;
+    } catch {
+      // Leave original response untouched when non-JSON
+    }
+  }
+  throw err;
+}
+
 export const documentService = {
   async listMine(params) {
     const resp = await apiClient.get("/api/documents", { params });
@@ -45,17 +59,86 @@ export const documentService = {
     return resp.data?.document;
   },
 
-  async viewBlob(id) {
-    const resp = await apiClient.get(`/api/documents/${id}/view`, {
-      responseType: "blob",
-    });
-    return resp.data;
+  async viewBlob(id, password = null) {
+    try {
+      if (password !== null && password !== undefined && password !== "") {
+        const resp = await apiClient.post(
+          `/api/documents/${id}/view`,
+          { password },
+          {
+            responseType: "blob",
+            headers: { "X-Document-Password": password },
+          }
+        );
+        return resp.data;
+      }
+      const resp = await apiClient.get(`/api/documents/${id}/view`, {
+        responseType: "blob",
+      });
+      return resp.data;
+    } catch (err) {
+      await rethrowNormalizedBlobError(err);
+    }
   },
 
-  async downloadBlob(id) {
-    const resp = await apiClient.get(`/api/documents/${id}/download`, {
-      responseType: "blob",
+  async downloadBlob(id, password = null) {
+    try {
+      if (password !== null && password !== undefined && password !== "") {
+        const resp = await apiClient.post(
+          `/api/documents/${id}/download`,
+          { password },
+          {
+            responseType: "blob",
+            headers: { "X-Document-Password": password },
+          }
+        );
+        return resp.data;
+      }
+      const resp = await apiClient.get(`/api/documents/${id}/download`, {
+        responseType: "blob",
+      });
+      return resp.data;
+    } catch (err) {
+      await rethrowNormalizedBlobError(err);
+    }
+  },
+
+  async lock(id, { password, confirmPassword }) {
+    const resp = await apiClient.post(`/api/documents/${id}/lock`, {
+      password,
+      confirm_password: confirmPassword,
     });
+    return resp.data?.document || resp.data?.data?.document;
+  },
+
+  async unlock(id, { currentPassword }) {
+    const resp = await apiClient.post(`/api/documents/${id}/unlock`, {
+      current_password: currentPassword,
+    });
+    return resp.data?.document || resp.data?.data?.document;
+  },
+
+  async changePassword(id, { currentPassword, newPassword, confirmPassword }) {
+    const resp = await apiClient.patch(`/api/documents/${id}/password`, {
+      current_password: currentPassword,
+      new_password: newPassword,
+      confirm_password: confirmPassword,
+    });
+    return resp.data?.document || resp.data?.data?.document;
+  },
+
+  async resetPassword(id, { accountPassword, newPassword, confirmPassword }) {
+    const resp = await apiClient.post(`/api/documents/${id}/password/reset`, {
+      account_password: accountPassword,
+      new_password: newPassword,
+      confirm_password: confirmPassword,
+    });
+    return resp.data?.document || resp.data?.data?.document;
+  },
+
+  async archive(id) {
+    const resp = await apiClient.post(`/api/documents/${id}/archive`);
+    emitStorageUpdated();
     return resp.data;
   },
 

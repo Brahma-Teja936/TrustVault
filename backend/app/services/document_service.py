@@ -104,8 +104,12 @@ def upload_document(
         "checksum_sha256": validated["checksum_sha256"],
         "description": safe_desc,
         "upload_status": "PENDING",
+        "is_locked": False,
+        "password_hash": None,
+        "lock_version": 0,
         "created_at": now,
         "updated_at": now,
+        "archived_at": None,
         "deleted_at": None,
         "account_deleted_at": None,
     }
@@ -288,6 +292,7 @@ def search_owner_documents(
     base_query = {
         "owner_id": owner_id,
         "upload_status": "AVAILABLE",
+        "archived_at": None,
         "deleted_at": None,
         "account_deleted_at": None,
     }
@@ -426,7 +431,13 @@ def list_shared_with_user(db, user_id) -> list[dict]:
     docs_by_id = {
         d["_id"]: d
         for d in db.documents.find(
-            {"_id": {"$in": doc_ids}, "upload_status": "AVAILABLE", "deleted_at": None, "account_deleted_at": None}
+            {
+                "_id": {"$in": doc_ids},
+                "upload_status": "AVAILABLE",
+                "archived_at": None,
+                "deleted_at": None,
+                "account_deleted_at": None,
+            }
         )
     }
     owner_ids = list({d["owner_id"] for d in docs_by_id.values()})
@@ -463,7 +474,13 @@ def get_document_metadata(db, user: dict, document_id_raw: str) -> tuple[dict | 
         return None, 404, "Document not found."
 
     doc = db.documents.find_one(
-        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        {
+            "_id": doc_oid,
+            "archived_at": None,
+            "deleted_at": None,
+            "account_deleted_at": None,
+            "upload_status": "AVAILABLE",
+        }
     )
     allowed, status_code, reason = can_view_document(db, user, doc)
     if not allowed:
@@ -496,20 +513,27 @@ def stream_document_response(
     user: dict,
     document_id_raw: str,
     mode: str,
+    supplied_password: str | None = None,
     bucket_name: str = "fs",
     request_id: str | None = None,
 ) -> tuple[Response | None, int, str | None]:
     """
-    Authorize, open GridFS stream, record mandatory audit event, and stream chunks
-    through Flask while checking permission between chunks so mid-stream revocation
-    halts remaining chunks where feasible.
+    Authorize, verify per-request document lock password (if locked), open GridFS stream,
+    record mandatory audit event, and stream chunks through Flask while checking live
+    permission and lock_version between chunks.
     """
     doc_oid = parse_object_id(document_id_raw)
     if doc_oid is None:
         return None, 404, "Document not found."
 
     doc = db.documents.find_one(
-        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        {
+            "_id": doc_oid,
+            "archived_at": None,
+            "deleted_at": None,
+            "account_deleted_at": None,
+            "upload_status": "AVAILABLE",
+        }
     )
 
     if mode == "view":
@@ -534,6 +558,19 @@ def stream_document_response(
                 details={"attempted_action": audit_action, "reason": reason},
             )
         return None, status_code, reason
+
+    from app.services.document_lock_service import verify_document_password_for_access
+
+    pw_ok, pw_code, pw_err, _ = verify_document_password_for_access(
+        db,
+        user=user,
+        doc=doc,
+        supplied_password=supplied_password,
+        mode=mode,
+        request_id=request_id,
+    )
+    if not pw_ok:
+        return None, pw_code, pw_err
 
     try:
         grid_stream = open_gridfs_stream(db, doc["file_id"], bucket_name=bucket_name)
@@ -586,12 +623,20 @@ def stream_document_response(
     disposition = "inline" if mode == "view" else "attachment"
     auth_checker = can_view_document if mode == "view" else can_download_document
 
+    expected_lock_version = int(doc.get("lock_version", 0) or 0)
+
     def _generate():
         try:
             while True:
-                # Re-verify live permission before emitting each 64 KiB chunk
+                # Re-verify live permission, archive/delete state, and lock version before emitting each 64 KiB chunk
                 still_allowed, _, _ = auth_checker(db, user, doc["_id"])
                 if not still_allowed:
+                    break
+                live_doc = db.documents.find_one(
+                    {"_id": doc["_id"], "archived_at": None, "deleted_at": None},
+                    {"lock_version": 1},
+                )
+                if not live_doc or int(live_doc.get("lock_version", 0) or 0) != expected_lock_version:
                     break
                 chunk = grid_stream.read(65536)
                 if not chunk:
@@ -624,7 +669,7 @@ def delete_document(
     if doc_oid is None:
         return False, 404, "Document not found."
 
-    doc = db.documents.find_one({"_id": doc_oid, "deleted_at": None, "account_deleted_at": None})
+    doc = db.documents.find_one({"_id": doc_oid, "archived_at": None, "deleted_at": None, "account_deleted_at": None})
     allowed, status_code, reason = can_manage_document(db, user, doc)
     if not allowed:
         if doc is not None:
@@ -726,7 +771,7 @@ def delete_document(
 
 def list_deleted_documents(db, user: dict, bucket_name: str = "fs") -> list[dict]:
     """Return deleted documents owned by the user (or all deleted documents for authorized ADMIN/super_admin)."""
-    query = {"deleted_at": {"$ne": None}, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+    query = {"deleted_at": {"$ne": None}, "archived_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
     if not is_admin_role(user):
         query["owner_id"] = user["_id"]
 

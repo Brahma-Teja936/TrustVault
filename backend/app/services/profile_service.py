@@ -5,6 +5,7 @@ from pymongo import ReturnDocument
 from app.database.connection import get_client, run_in_transaction
 from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
+from app.services.archive_service import invalidate_user_archive_sessions
 from app.services.auth_service import verify_password
 from app.services.gridfs_service import delete_file_from_gridfs
 from app.services.notification_service import create_notification
@@ -371,6 +372,7 @@ def delete_account(
             session=session,
         )
         db.account_recovery_sessions.delete_many({"user_id": live_user["_id"]}, session=session)
+        invalidate_user_archive_sessions(db, live_user["_id"], reason="account_deleted")
 
         record_event(
             db,

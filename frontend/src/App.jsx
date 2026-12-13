@@ -16,6 +16,7 @@ import { SharedWithMe } from "./pages/SharedWithMe";
 import { SharedByMe } from "./pages/SharedByMe";
 import { UploadDocument } from "./pages/UploadDocument";
 import { DeletedDocuments } from "./pages/DeletedDocuments";
+import { ArchivePage } from "./pages/Archive";
 import { DocumentDetails } from "./pages/DocumentDetails";
 import { ManageSharing } from "./pages/ManageSharing";
 import { AuditLogs } from "./pages/AuditLogs";
@@ -81,7 +82,9 @@ export default function App() {
                 <Route path="/shared-with-me" element={<SharedWithMe />} />
                 <Route path="/shared-by-me" element={<SharedByMe />} />
                 <Route path="/upload" element={<UploadDocument />} />
+                <Route path="/archive" element={<ArchivePage />} />
                 <Route path="/deleted-documents" element={<DeletedDocuments />} />
+                <Route path="/bin" element={<DeletedDocuments />} />
                 <Route path="/spam" element={<Spam />} />
                 <Route path="/documents/:id" element={<DocumentDetails />} />
                 <Route path="/documents/:id/sharing" element={<ManageSharing />} />

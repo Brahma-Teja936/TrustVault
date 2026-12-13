@@ -7,12 +7,13 @@ import { useToast } from "../context/ToastContext";
 import { PageHeader } from "../components/common/PageHeader";
 import { SearchFilterBar } from "../components/common/SearchFilterBar";
 import { Pagination } from "../components/common/Pagination";
-import { PermissionBadge, StatusBadge } from "../components/common/Badges";
+import { LockedBadge, PermissionBadge, StatusBadge } from "../components/common/Badges";
 import { Button } from "../components/common/Button";
 import { DropdownMenu } from "../components/common/DropdownMenu";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { DocumentPasswordPromptModal } from "../components/documents/DocumentLockModals";
 import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
@@ -30,6 +31,9 @@ export function SharedWithMe() {
 
   const [spamTarget, setSpamTarget] = useState(null);
   const [reportUserTarget, setReportUserTarget] = useState(null);
+  const [pwPromptDoc, setPwPromptDoc] = useState(null);
+  const [pwPromptError, setPwPromptError] = useState("");
+  const [pwPromptLoading, setPwPromptLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -71,9 +75,16 @@ export function SharedWithMe() {
   const safePage = Math.min(page, totalPages);
   const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const handleDownload = async (doc) => {
+  const handleDownload = async (doc, suppliedPassword = null) => {
+    if (doc.is_locked && !suppliedPassword) {
+      setPwPromptDoc(doc);
+      setPwPromptError("");
+      return;
+    }
+    if (suppliedPassword) setPwPromptLoading(true);
+    setPwPromptError("");
     try {
-      const blob = await documentService.downloadBlob(doc.id);
+      const blob = await documentService.downloadBlob(doc.id, suppliedPassword);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -82,9 +93,18 @@ export function SharedWithMe() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setPwPromptDoc(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Download denied by server."));
+      const status = err?.response?.status;
+      if (status === 423 || (status === 403 && doc.is_locked)) {
+        setPwPromptDoc(doc);
+        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+      } else {
+        toast.error(extractErrorMessage(err, "Download denied by server."));
+      }
+    } finally {
+      setPwPromptLoading(false);
     }
   };
 
@@ -200,9 +220,12 @@ export function SharedWithMe() {
                 {paginated.map((doc) => (
                   <tr key={doc.share_id || doc.id} className="hover:bg-[#FAFAFA]">
                     <td className="px-5 py-3.5">
-                      <Link to={`/documents/${doc.id}`} className="font-medium text-[#171717] hover:underline">
-                        {doc.original_filename}
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link to={`/documents/${doc.id}`} className="font-medium text-[#171717] hover:underline">
+                          {doc.original_filename}
+                        </Link>
+                        <LockedBadge isLocked={doc.is_locked} />
+                      </div>
                       <p className="text-[11px] text-[#737373]">{formatBytes(doc.file_size)}</p>
                     </td>
                     <td className="px-5 py-3.5">
@@ -254,9 +277,12 @@ export function SharedWithMe() {
             {paginated.map((doc) => (
               <div key={doc.share_id || doc.id} className="p-4 space-y-2.5">
                 <div className="flex items-start justify-between gap-2">
-                  <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717]">
-                    {doc.original_filename}
-                  </Link>
+                  <div className="min-w-0 space-y-1">
+                    <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717] block">
+                      {doc.original_filename}
+                    </Link>
+                    <LockedBadge isLocked={doc.is_locked} />
+                  </div>
                   <div className="flex items-center gap-1 shrink-0">
                     <PermissionBadge permission={doc.permission} />
                     <DropdownMenu items={buildMenuItems(doc)} />
@@ -314,6 +340,19 @@ export function SharedWithMe() {
         targetUser={reportUserTarget?.user}
         documentId={reportUserTarget?.documentId}
         onClose={() => setReportUserTarget(null)}
+      />
+
+      <DocumentPasswordPromptModal
+        open={Boolean(pwPromptDoc)}
+        document={pwPromptDoc}
+        actionLabel="download"
+        submitting={pwPromptLoading}
+        error={pwPromptError}
+        onSubmit={(pw) => pwPromptDoc && handleDownload(pwPromptDoc, pw)}
+        onClose={() => {
+          setPwPromptDoc(null);
+          setPwPromptError("");
+        }}
       />
     </div>
   );

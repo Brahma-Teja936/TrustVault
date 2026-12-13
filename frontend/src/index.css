@@ -50,11 +50,6 @@ html.dark .tv-sidebar {
   background-color: var(--tv-sidebar-bg);
 }
 
-html.dark .tv-profile-black-card {
-  background-color: #000000;
-  border-color: var(--tv-border);
-}
-
 /* Soft Hilos dashboard & alert panels adapted for dark contrast */
 html.dark .bg-\[\#F0F6FB\],
 html.dark .bg-\[\#F0F6FB\]\/50,

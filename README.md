@@ -16,6 +16,8 @@ TrustVault is a security-first confidential document-sharing platform built with
 8. **User-Managed Notifications (Isolated from Audit Logs)**: Persisted MongoDB `notifications` (`GET /api/notifications`, read/unread, bulk/read/all deletion) strictly isolated from `audit_logs`—deleting notifications never alters permanent audit records.
 9. **Tamper-Evident Audit Integrity (`G5`)**: Append-only `audit_logs` linked via contiguous `sequence_number` and `SHA256(canonical_event_data + previous_hash)`, reinforced by independent `Ed25519` signed checkpoints (`audit_checkpoints`). No HTTP endpoints exist to edit or delete audit entries.
 10. **Single Super Admin Governance System**: Database-enforced single `super_admin` (`uq_single_super_admin`), multi-stage login + security-question forgot-password recovery (`SuperAdminForgotPasswordPage.jsx`), and a 20-section `@super_admin_required` console (`SuperAdminLayout.jsx`) covering analytics, user governance, recovery monitoring, sharing stats, spam reports, incidents, global audit logs, health, performance, backups, and security policies—without granting confidential document content `/view` or `/download` access.
+11. **Individual Document Password Protection**: Document owners can lock/unlock files (`POST /api/documents/:id/lock`, `/unlock`, `PATCH /api/documents/:id/password`, `POST /api/documents/:id/password/reset`) with `bcrypt`-hashed independent passwords verified on every single `/view` and `/download` request (after `G1`/`G3`/`G4` authorization, HTTP `423` prompt, 5-attempt / 15-minute lockout, and audit logging without plaintext secret retention).
+12. **Password-Protected Archive Vault (`Archive`) & Owner `Bin`**: Sidebar includes isolated **Archive** directly above **Bin** (`DeletedDocuments` / `/bin`). Archiving (`POST /api/documents/:id/archive`) moves documents out of `My Documents`, revokes active shares immediately, preserves GridFS content and individual document locks, and requires an independent Archive password on every entry with instant server-side grant revocation (`POST /api/archive/lock`) and React heap/preview clearing whenever navigating away or logging out. Restoring moves documents back as strictly `PRIVATE` (`share_count=0`).
 
 ---
 
@@ -125,7 +127,8 @@ Frontend serves on `http://localhost:5173` (Vite proxies `/api/*` to `http://127
 | Security Questions & Passwords | `GET/POST /api/auth/security-questions/*`, `POST /api/auth/change-password/*`, `POST /api/auth/forgot-password/*`, `POST /api/auth/reset-password` | `@login_required` / Rate-limited recovery |
 | Deleted Account Recovery | `POST /api/auth/account-recovery/start`, `/verify-password`, `/setup-security-questions`, `/verify-security-questions`, `/cancel` | 30-day window + 3-strike lockout |
 | Profile & Account | `GET/PATCH /api/users/profile`, `GET/POST /api/users/account/delete/challenge`, `DELETE /api/users/account`, `GET /api/users/search` | `@login_required` |
-| Documents & GridFS | `POST /api/documents/upload`, `GET /api/documents`, `GET /api/documents/shared-with-me`, `GET /api/documents/deleted`, `GET /api/documents/:id`, `GET /api/documents/:id/view`, `GET /api/documents/:id/download`, `DELETE /api/documents/:id`, `POST /api/documents/:id/restore`, `DELETE /api/documents/:id/permanent` | Owner / Authorized Recipient / Admin lifecycle (`G1`–`G4`, never admin binary content) |
+| Documents & GridFS | `POST /api/documents/upload`, `GET /api/documents`, `GET /api/documents/shared-with-me`, `GET /api/documents/deleted`, `GET /api/documents/:id`, `GET/POST /api/documents/:id/view`, `GET/POST /api/documents/:id/download`, `POST /api/documents/:id/lock`, `/unlock`, `PATCH /api/documents/:id/password`, `POST /api/documents/:id/password/reset`, `POST /api/documents/:id/archive`, `DELETE /api/documents/:id`, `POST /api/documents/:id/restore`, `DELETE /api/documents/:id/permanent` | Owner / Authorized Recipient (`423` when locked) / Admin lifecycle (`G1`–`G4`, never admin binary content) |
+| Protected Archive Vault | `GET /api/archive/status`, `POST /api/archive/setup-password`, `POST /api/archive/unlock`, `POST /api/archive/lock`, `POST /api/archive/password/reset`, `GET /api/archive/documents`, `POST /api/archive/documents/:id/restore`, `GET/POST /api/archive/documents/:id/view`, `/download` | Strictly owner-only (`X-Archive-Grant` in React memory only, auto-locked on leave, zero admin bypass) |
 | Sharing & Favourites | `POST /api/shares`, `POST /api/shares/bulk`, `GET /api/shares/sent`, `GET /api/shares/received`, `PATCH /api/shares/:id/permission`, `DELETE /api/shares/:id`, `POST /api/documents/:id/shares/bulk-revoke`, `GET/POST/DELETE /api/favourites` | Owner-only management (`G2`–`G4`) |
 | Spam & Reports | `GET /api/spam`, `POST /api/spam/documents`, `POST /api/spam/:id/restore`, `DELETE /api/spam/:id`, `POST /api/reports/users`, `GET/POST/DELETE /api/spam/blocked-users/*` | Recipient-scoped |
 | Notifications & Dashboard | `GET /api/notifications`, `PATCH /api/notifications/:id/read`, `/unread`, `/read-all`, `DELETE /api/notifications/*`, `GET /api/user/dashboard/*` | `@login_required` self-scoped |
@@ -141,7 +144,7 @@ Frontend serves on `http://localhost:5173` (Vite proxies `/api/*` to `http://127
 cd backend
 .\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing -v
 ```
-- **Latest verified local result (isolated `mongomock` + `_MockGridFSBucket`):** **71 passed in 39.09s** (**83% total backend statement coverage**, `5,763` statements, `995` missed).
+- **Latest verified local result (isolated `mongomock` + `_MockGridFSBucket`):** **73 passed in 46.32s** (**82% total backend statement coverage**, `6,445` statements, `1,135` missed).
 - **Historical live MongoDB Atlas test run (`USE_REAL_MONGO=true`, `trustvault_test` recorded in `PROMPTS.md` Entry 15 prior to recent Super Admin additions):** `29 passed in 165.19s` against real `GridFSBucket` and replica-set transactions.
 
 ### Frontend Tests & Production Build
@@ -150,8 +153,8 @@ cd frontend
 npm test
 npm run build
 ```
-- **Frontend contract tests (`node --test tests/frontend.test.mjs`):** **17/17 passed** (`1,164.96 ms`).
-- **Production bundle (`vite build`):** **✓ built in 28.52s** (`2,887` modules transformed), `0` source maps, `0` secrets matched in `frontend/dist/`.
+- **Frontend contract tests (`node --test tests/frontend.test.mjs`):** **18/18 passed** (`969.13 ms`).
+- **Production bundle (`vite build`):** **✓ built in 27.05s** (`2,890` modules transformed), `0` source maps, `0` secrets matched in `frontend/dist/`.
 
 ### Secret & Pre-Deployment Security Gates
 ```powershell

@@ -471,30 +471,42 @@ export function Settings() {
           )}
         </section>
 
-        {/* 3. Compact Black Profile Information Card (#000000) */}
+        {/* 3. Compact Profile Information Card */}
         <section
           aria-label="Profile overview"
-          className="tv-profile-black-card w-full rounded-t-2xl rounded-b-xl border border-[#262626] bg-[#000000] px-6 py-6 text-center"
+          className={`tv-profile-banner-card w-full rounded-t-2xl rounded-b-xl border px-6 py-6 text-center shadow-2xs transition-colors ${
+            isDark
+              ? "border-[#292E3A] bg-[#151821] text-[#F5F7FA]"
+              : "border-[#EBEBEB] bg-white text-[#171717]"
+          }`}
         >
           <div className="flex justify-center">
             <Avatar
               name={currentDisplayName}
               src={photoUrl}
-              className="!h-14 !w-14 !text-base border-[#374151] bg-[#1F2937] text-white"
+              className={`!h-14 !w-14 !text-base ${
+                isDark
+                  ? "border-[#374151] bg-[#1F2937] text-white"
+                  : "border-[#E5E7EB] bg-[#F3F4F6] text-[#171717]"
+              }`}
             />
           </div>
-          <h1 className="mt-3 text-base font-semibold text-white tracking-tight break-words">
+          <h1 className={`mt-3 text-base font-semibold tracking-tight break-words ${headingTextClass}`}>
             {currentDisplayName}
           </h1>
-          <p className="mt-0.5 text-xs text-[#A3A3A3]">{currentEmail}</p>
+          <p className={`mt-0.5 text-xs ${mutedTextClass}`}>{currentEmail}</p>
 
           {typeof user?.is_active === "boolean" && (
             <div className="mt-2.5 flex justify-center">
               <span
                 className={`inline-flex items-center rounded-full border px-3 py-0.5 text-[11px] font-medium ${
                   user.is_active
-                    ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                    : "border-rose-500/30 bg-rose-500/15 text-rose-400"
+                    ? isDark
+                      ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : isDark
+                      ? "border-rose-500/30 bg-rose-500/15 text-rose-400"
+                      : "border-rose-200 bg-rose-50 text-rose-700"
                 }`}
               >
                 {user.is_active ? "Active Account" : "Inactive Account"}
@@ -502,8 +514,8 @@ export function Settings() {
             </div>
           )}
 
-          <p className="mt-2.5 inline-flex items-center justify-center gap-1.5 text-xs text-[#9CA3AF]">
-            <Calendar className="w-3.5 h-3.5 text-[#737373]" aria-hidden="true" />
+          <p className={`mt-2.5 inline-flex items-center justify-center gap-1.5 text-xs ${mutedTextClass}`}>
+            <Calendar className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
             <span>
               {memberDateLabel
                 ? `Member since ${memberDateLabel}`

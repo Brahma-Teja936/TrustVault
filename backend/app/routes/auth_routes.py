@@ -7,6 +7,7 @@ from app.extensions import limiter
 from app.middleware.authentication import login_required
 from app.models.user_model import serialize_user
 from app.services.audit_service import record_event
+from app.services.archive_service import invalidate_user_archive_sessions
 from app.services.account_recovery_service import (
     cancel_account_recovery,
     complete_account_recovery,
@@ -202,6 +203,7 @@ def logout():
     db = get_db()
     user = g.current_user
     if db is not None and user is not None:
+        invalidate_user_archive_sessions(db, user["_id"], reason="logout")
         record_event(
             db,
             action="USER_LOGOUT",
@@ -560,6 +562,10 @@ def reset_password_route():
     )
     if not ok:
         return error_response(msg, status_code)
+    if db is not None:
+        target_u = db.users.find_one({"email": str(data.get("email") or "").strip().lower()}, {"_id": 1})
+        if target_u is not None:
+            invalidate_user_archive_sessions(db, target_u["_id"], reason="password_reset")
     if session.get("user_id"):
         session.clear()
     csrf_tok = generate_csrf()

@@ -13,6 +13,7 @@ from .middleware.error_handler import register_error_handlers
 from .middleware.security_headers import configure_security_headers
 from .services.checkpoint_service import validate_signing_keypair
 from .routes.admin_routes import admin_bp
+from .routes.archive_routes import archive_bp
 from .routes.audit_routes import audit_bp
 from .routes.auth_routes import auth_bp
 from .routes.dashboard_routes import dashboard_bp
@@ -119,6 +120,7 @@ def create_app(config_class=Config, mongo_client_override=None):
     app.register_blueprint(spam_bp)
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(super_admin_bp)
+    app.register_blueprint(archive_bp)
 
     @app.cli.command("bootstrap-admin")
     def bootstrap_admin_cli():

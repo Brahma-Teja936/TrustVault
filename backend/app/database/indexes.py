@@ -135,6 +135,26 @@ def ensure_indexes(db):
         name="idx_user_status_history",
     )
 
+    # archive_sessions & doc_password_attempts
+    db.archive_sessions.create_index(
+        [("grant_token_hash", ASCENDING)],
+        unique=True,
+        name="uq_archive_grant_hash",
+    )
+    db.archive_sessions.create_index(
+        [("user_id", ASCENDING), ("status", ASCENDING), ("expires_at", ASCENDING)],
+        name="idx_archive_user_status_exp",
+    )
+    db.doc_password_attempts.create_index(
+        [("user_id", ASCENDING), ("document_id", ASCENDING)],
+        unique=True,
+        name="uq_doc_pw_attempts_user_doc",
+    )
+    db.documents.create_index(
+        [("owner_id", ASCENDING), ("archived_at", ASCENDING), ("deleted_at", ASCENDING), ("created_at", DESCENDING)],
+        name="idx_docs_owner_archived_deleted",
+    )
+
 
 def _supports_partial_filter(db) -> bool:
     return not db.__class__.__module__.startswith("mongomock")

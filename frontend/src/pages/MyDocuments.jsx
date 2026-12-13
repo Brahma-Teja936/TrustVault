@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Download, Eye, FileText, Lock, Search, Share2, Trash2, Upload, Users, X } from "lucide-react";
+import { Archive, Download, Eye, FileText, Lock, Search, Share2, Trash2, Unlock, Upload, Users, X } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { useToast } from "../context/ToastContext";
 import { PageHeader } from "../components/common/PageHeader";
@@ -9,8 +9,9 @@ import { Pagination } from "../components/common/Pagination";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
-import { StatusBadge } from "../components/common/Badges";
+import { LockedBadge, StatusBadge } from "../components/common/Badges";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { DocumentPasswordPromptModal, ManageDocumentLockModal } from "../components/documents/DocumentLockModals";
 import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
@@ -40,6 +41,12 @@ export function MyDocuments() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [shareTarget, setShareTarget] = useState(null);
+  const [lockTarget, setLockTarget] = useState(null);
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  const [archiving, setArchiving] = useState(false);
+  const [pwPromptDoc, setPwPromptDoc] = useState(null);
+  const [pwPromptError, setPwPromptError] = useState("");
+  const [pwPromptLoading, setPwPromptLoading] = useState(false);
 
   // Debounce search requests (300ms)
   useEffect(() => {
@@ -97,9 +104,16 @@ export function MyDocuments() {
     setPage(1);
   };
 
-  const handleDownload = async (doc) => {
+  const handleDownload = async (doc, suppliedPassword = null) => {
+    if (doc.is_locked && !suppliedPassword) {
+      setPwPromptDoc(doc);
+      setPwPromptError("");
+      return;
+    }
+    if (suppliedPassword) setPwPromptLoading(true);
+    setPwPromptError("");
     try {
-      const blob = await documentService.downloadBlob(doc.id);
+      const blob = await documentService.downloadBlob(doc.id, suppliedPassword);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -108,9 +122,33 @@ export function MyDocuments() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setPwPromptDoc(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Download failed."));
+      const status = err?.response?.status;
+      if (status === 423 || (status === 403 && doc.is_locked)) {
+        setPwPromptDoc(doc);
+        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+      } else {
+        toast.error(extractErrorMessage(err, "Download failed."));
+      }
+    } finally {
+      setPwPromptLoading(false);
+    }
+  };
+
+  const confirmArchive = async () => {
+    if (!archiveTarget) return;
+    setArchiving(true);
+    try {
+      await documentService.archive(archiveTarget.id);
+      toast.success(`"${archiveTarget.original_filename}" moved to Archive.`);
+      setArchiveTarget(null);
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to archive document."));
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -349,13 +387,16 @@ export function MyDocuments() {
                 {docs.map((doc) => (
                   <tr key={doc.id} className="hover:bg-[#FAFAFA] transition-colors">
                     <td className="px-5 py-3.5">
-                      <Link
-                        to={`/documents/${doc.id}`}
-                        className="font-medium text-[#171717] hover:underline flex items-center gap-2"
-                      >
-                        <FileText className="w-4 h-4 text-[#737373] shrink-0" />
-                        <span className="truncate max-w-[240px]">{doc.original_filename}</span>
-                      </Link>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Link
+                          to={`/documents/${doc.id}`}
+                          className="font-medium text-[#171717] hover:underline flex items-center gap-2 min-w-0"
+                        >
+                          <FileText className="w-4 h-4 text-[#737373] shrink-0" />
+                          <span className="truncate max-w-[210px]">{doc.original_filename}</span>
+                        </Link>
+                        <LockedBadge isLocked={doc.is_locked} />
+                      </div>
                     </td>
                     <td className="px-5 py-3.5 font-mono text-xs text-[#525252] uppercase">
                       {doc.file_extension?.replace(".", "")}
@@ -402,6 +443,22 @@ export function MyDocuments() {
                         >
                           <Share2 className="w-4 h-4" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setLockTarget(doc)}
+                          className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717] cursor-pointer"
+                          title={doc.is_locked ? "Manage document lock" : "Lock document"}
+                        >
+                          {doc.is_locked ? <Unlock className="w-4 h-4 text-amber-700" /> : <Lock className="w-4 h-4" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setArchiveTarget(doc)}
+                          className="rounded-lg p-1.5 text-[#525252] hover:bg-[#F3F3F3] hover:text-[#171717] cursor-pointer"
+                          title="Move to Archive"
+                        >
+                          <Archive className="w-4 h-4" />
+                        </button>
                         <FavouriteButton
                           documentId={doc.id}
                           isFavourite={Boolean(doc.is_favourite)}
@@ -432,9 +489,12 @@ export function MyDocuments() {
             {docs.map((doc) => (
               <div key={doc.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
-                  <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717]">
-                    {doc.original_filename}
-                  </Link>
+                  <div className="min-w-0 space-y-1">
+                    <Link to={`/documents/${doc.id}`} className="font-medium text-sm text-[#171717] block break-words">
+                      {doc.original_filename}
+                    </Link>
+                    <LockedBadge isLocked={doc.is_locked} />
+                  </div>
                   {doc.share_count > 0 ? (
                     <span className="text-xs font-medium text-sky-800 bg-[#F0F6FB] px-2 py-0.5 rounded-full">
                       Shared ({doc.share_count})
@@ -457,6 +517,12 @@ export function MyDocuments() {
                   </Link>
                   <Button variant="soft" size="sm" className="flex-1" onClick={() => setShareTarget(doc)}>
                     Share
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setLockTarget(doc)} title="Lock/Unlock">
+                    {doc.is_locked ? <Unlock className="w-3.5 h-3.5 text-amber-700" /> : <Lock className="w-3.5 h-3.5" />}
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setArchiveTarget(doc)} title="Archive">
+                    <Archive className="w-3.5 h-3.5" />
                   </Button>
                   <FavouriteButton
                     documentId={doc.id}
@@ -487,12 +553,22 @@ export function MyDocuments() {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Move to Deleted Documents?"
-        message={`Deleting "${deleteTarget?.original_filename}" moves it to Deleted Documents, immediately revokes all active shares, and blocks all recipient access. You can later restore it as Private or permanently delete it.`}
-        confirmLabel="Delete Document"
+        title="Move to Bin?"
+        message={`Deleting "${deleteTarget?.original_filename}" moves it to Bin, immediately revokes all active shares, and blocks all recipient access. You can later restore it as Private or permanently delete it.`}
+        confirmLabel="Move to Bin"
         loading={deleting}
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title="Move to Archive?"
+        message={`Archiving "${archiveTarget?.original_filename}" moves it to your password-protected Archive and immediately revokes any active sharing permissions.`}
+        confirmLabel="Move to Archive"
+        loading={archiving}
+        onConfirm={confirmArchive}
+        onCancel={() => setArchiveTarget(null)}
       />
 
       <ShareDocumentModal
@@ -500,6 +576,26 @@ export function MyDocuments() {
         document={shareTarget}
         onClose={() => setShareTarget(null)}
         onShared={() => load()}
+      />
+
+      <ManageDocumentLockModal
+        open={Boolean(lockTarget)}
+        document={lockTarget}
+        onClose={() => setLockTarget(null)}
+        onUpdated={() => load()}
+      />
+
+      <DocumentPasswordPromptModal
+        open={Boolean(pwPromptDoc)}
+        document={pwPromptDoc}
+        actionLabel="download"
+        submitting={pwPromptLoading}
+        error={pwPromptError}
+        onSubmit={(pw) => pwPromptDoc && handleDownload(pwPromptDoc, pw)}
+        onClose={() => {
+          setPwPromptDoc(null);
+          setPwPromptError("");
+        }}
       />
     </div>
   );

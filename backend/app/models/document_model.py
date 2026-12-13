@@ -25,12 +25,16 @@ def serialize_document(
         "sha256_checksum": checksum,  # Frontend alias
         "description": doc.get("description", ""),
         "upload_status": doc["upload_status"],
+        "is_locked": bool(doc.get("is_locked", False)),
+        "locked": bool(doc.get("is_locked", False)),
         "created_at": iso_utc(doc.get("created_at")),
         "updated_at": iso_utc(doc.get("updated_at")),
     }
     if permission == "OWNER":
         data["filename"] = doc.get("filename", "")
         data["file_id"] = str(doc["file_id"]) if doc.get("file_id") else None
+    if doc.get("archived_at") is not None:
+        data["archived_at"] = iso_utc(doc.get("archived_at"))
     if doc.get("deleted_at") is not None:
         data["deleted_at"] = iso_utc(doc.get("deleted_at"))
     if permission is not None:

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
+  Archive,
   Bell,
   FileText,
   Flag,
@@ -28,7 +29,8 @@ const PRIMARY_NAV = [
   { to: "/shared-with-me", label: "Shared With Me", icon: Users },
   { to: "/shared-by-me", label: "Shared By Me", icon: Share2 },
   { to: "/upload", label: "Upload Document", icon: Upload },
-  { to: "/deleted-documents", label: "Deleted Documents", icon: Trash2 },
+  { to: "/archive", label: "Archive", icon: Archive },
+  { to: "/deleted-documents", label: "Bin", icon: Trash2 },
   { to: "/spam", label: "Spam", icon: ShieldBan },
   { to: "/audit-logs", label: "Audit Logs", icon: History },
   { to: "/notifications", label: "Notifications", icon: Bell },

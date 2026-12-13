@@ -210,7 +210,7 @@ test("LoginPage renders compact right-side panel with 5 concise features and Rec
   assert.match(recModalJsx, /Go to Login/);
 });
 
-test("Settings renders full-width Search, black Profile Card, 5 even tabs, and zero right-side panel", () => {
+test("Settings renders full-width Search, light Profile Card, 5 even tabs, and zero right-side panel", () => {
   const layoutJsx = fs.readFileSync(
     path.join(rootDir, "frontend", "src", "components", "layout", "AppLayout.jsx"),
     "utf8"
@@ -222,8 +222,9 @@ test("Settings renders full-width Search, black Profile Card, 5 even tabs, and z
     "utf8"
   );
   assert.match(settingsJsx, /Search settings\.\.\./);
-  assert.match(settingsJsx, /tv-profile-black-card/);
-  assert.match(settingsJsx, /bg-\[#000000\]/);
+  assert.match(settingsJsx, /tv-profile-banner-card/);
+  assert.match(settingsJsx, /bg-white text-\[\#171717\]/);
+  assert.equal(/bg-\[#000000\]|tv-profile-black-card/.test(settingsJsx), false);
   assert.match(settingsJsx, /Active Account/);
   assert.match(settingsJsx, /Member since/);
   assert.match(settingsJsx, /md:grid-cols-5/);
@@ -499,4 +500,52 @@ test("Super Admin Forgot Password reuses PasswordWorkflowModal cleanly with dedi
   );
   assert.match(appJsx, /path="\/super-admin\/forgot-password"/);
   assert.match(appJsx, /path="\/super-admin\/reset-password"/);
+});
+
+test("TrustVault favicon, Archive above Bin sidebar ordering, and Document Lock / Archive UI security", () => {
+  const faviconPath = path.join(rootDir, "frontend", "public", "favicon.svg");
+  assert.ok(fs.existsSync(faviconPath), "frontend/public/favicon.svg must exist");
+  const faviconSvg = fs.readFileSync(faviconPath, "utf8");
+  assert.match(faviconSvg, /#171717/);
+  assert.match(faviconSvg, /<svg/);
+
+  const indexHtml = fs.readFileSync(path.join(rootDir, "frontend", "index.html"), "utf8");
+  assert.match(indexHtml, /href="\/favicon\.svg"/);
+
+  const sidebarJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "layout", "Sidebar.jsx"),
+    "utf8"
+  );
+  const archiveNavIdx = sidebarJsx.indexOf('label: "Archive"');
+  const binNavIdx = sidebarJsx.indexOf('label: "Bin"');
+  assert.ok(archiveNavIdx !== -1 && binNavIdx !== -1 && archiveNavIdx < binNavIdx, "Archive must appear directly above Bin in Sidebar");
+  assert.equal(/label:\s*"Deleted Documents"/.test(sidebarJsx), false);
+
+  const archiveJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "pages", "Archive.jsx"),
+    "utf8"
+  );
+  const archiveSvcJs = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "services", "archiveService.js"),
+    "utf8"
+  );
+  assert.equal(/localStorage|sessionStorage/.test(archiveJsx), false, "Archive.jsx must never use localStorage/sessionStorage");
+  assert.equal(/localStorage|sessionStorage/.test(archiveSvcJs), false, "archiveService.js must never use localStorage/sessionStorage");
+  assert.match(archiveJsx, /grantTokenRef/);
+  assert.match(archiveJsx, /AbortController/);
+  assert.match(archiveJsx, /pagehide/);
+  assert.match(archiveJsx, /beforeunload/);
+  assert.match(archiveJsx, /popstate/);
+  assert.match(archiveJsx, /archiveService\.lock/);
+
+  const appJsx = fs.readFileSync(path.join(rootDir, "frontend", "src", "App.jsx"), "utf8");
+  assert.match(appJsx, /path="\/archive"/);
+  assert.match(appJsx, /path="\/bin"/);
+
+  const lockModalsJsx = fs.readFileSync(
+    path.join(rootDir, "frontend", "src", "components", "documents", "DocumentLockModals.jsx"),
+    "utf8"
+  );
+  assert.match(lockModalsJsx, /DocumentPasswordPromptModal/);
+  assert.match(lockModalsJsx, /ManageDocumentLockModal/);
 });

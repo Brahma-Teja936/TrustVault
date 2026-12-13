@@ -7,10 +7,11 @@ import { useToast } from "../context/ToastContext";
 import { PageHeader } from "../components/common/PageHeader";
 import { SearchFilterBar } from "../components/common/SearchFilterBar";
 import { Pagination } from "../components/common/Pagination";
-import { PermissionBadge } from "../components/common/Badges";
+import { LockedBadge, PermissionBadge } from "../components/common/Badges";
 import { Button } from "../components/common/Button";
 import { EmptyState } from "../components/common/EmptyState";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
+import { DocumentPasswordPromptModal } from "../components/documents/DocumentLockModals";
 import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
 
@@ -23,6 +24,9 @@ export function Favourites() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [scopeFilter, setScopeFilter] = useState("ALL");
+  const [pwPromptDoc, setPwPromptDoc] = useState(null);
+  const [pwPromptError, setPwPromptError] = useState("");
+  const [pwPromptLoading, setPwPromptLoading] = useState(false);
   const [sortBy, setSortBy] = useState("fav_newest");
   const [page, setPage] = useState(1);
   const [removingId, setRemovingId] = useState(null);
@@ -95,9 +99,16 @@ export function Favourites() {
     }
   };
 
-  const handleDownload = async (doc) => {
+  const handleDownload = async (doc, suppliedPassword = null) => {
+    if (doc.is_locked && !suppliedPassword) {
+      setPwPromptDoc(doc);
+      setPwPromptError("");
+      return;
+    }
+    if (suppliedPassword) setPwPromptLoading(true);
+    setPwPromptError("");
     try {
-      const blob = await documentService.downloadBlob(doc.id);
+      const blob = await documentService.downloadBlob(doc.id, suppliedPassword);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -106,9 +117,18 @@ export function Favourites() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setPwPromptDoc(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Download denied by server."));
+      const status = err?.response?.status;
+      if (status === 423 || (status === 403 && doc.is_locked)) {
+        setPwPromptDoc(doc);
+        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+      } else {
+        toast.error(extractErrorMessage(err, "Download denied by server."));
+      }
+    } finally {
+      setPwPromptLoading(false);
     }
   };
 
@@ -202,13 +222,16 @@ export function Favourites() {
                   return (
                     <tr key={item.id} className="hover:bg-[#FAFAFA] transition-colors">
                       <td className="px-5 py-3.5">
-                        <Link
-                          to={`/documents/${doc.id}`}
-                          className="font-medium text-[#171717] hover:underline flex items-center gap-2"
-                        >
-                          <FileText className="w-4 h-4 text-[#737373] shrink-0" />
-                          <span className="truncate max-w-[230px]">{doc.original_filename}</span>
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/documents/${doc.id}`}
+                            className="font-medium text-[#171717] hover:underline flex items-center gap-2"
+                          >
+                            <FileText className="w-4 h-4 text-[#737373] shrink-0" />
+                            <span className="truncate max-w-[200px]">{doc.original_filename}</span>
+                          </Link>
+                          <LockedBadge isLocked={doc.is_locked} />
+                        </div>
                         <p className="text-[11px] text-[#737373] pl-6">{formatBytes(doc.file_size)}</p>
                       </td>
                       <td className="px-5 py-3.5 font-mono text-xs text-[#525252] uppercase">
@@ -340,6 +363,19 @@ export function Favourites() {
         document={shareTarget}
         onClose={() => setShareTarget(null)}
         onShared={() => load()}
+      />
+
+      <DocumentPasswordPromptModal
+        open={Boolean(pwPromptDoc)}
+        document={pwPromptDoc}
+        actionLabel="download"
+        submitting={pwPromptLoading}
+        error={pwPromptError}
+        onSubmit={(pw) => pwPromptDoc && handleDownload(pwPromptDoc, pw)}
+        onClose={() => {
+          setPwPromptDoc(null);
+          setPwPromptError("");
+        }}
       />
     </div>
   );

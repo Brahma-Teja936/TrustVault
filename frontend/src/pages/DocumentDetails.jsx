@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Download, Eye, Flag, Lock, Share2, ShieldAlert, ShieldBan, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, Download, Eye, Flag, Lock, Share2, ShieldAlert, ShieldBan, Trash2, Unlock } from "lucide-react";
 import { documentService } from "../services/documentService";
 import { sharingService } from "../services/sharingService";
 import { useToast } from "../context/ToastContext";
 import { Button } from "../components/common/Button";
-import { PermissionBadge, StatusBadge } from "../components/common/Badges";
+import { LockedBadge, PermissionBadge, StatusBadge } from "../components/common/Badges";
 import { ConfirmDialog } from "../components/common/ConfirmDialog";
 import { LoadingSkeleton } from "../components/common/LoadingSkeleton";
 import { FavouriteButton } from "../components/documents/FavouriteButton";
+import { DocumentPasswordPromptModal, ManageDocumentLockModal } from "../components/documents/DocumentLockModals";
 import { ShareDocumentModal } from "../components/sharing/ShareDocumentModal";
 import { ReportSpamModal, ReportUserModal } from "../components/spam/SpamReportModals";
 import { extractErrorMessage, formatBytes, formatDateTime } from "../utils/format";
@@ -31,6 +32,12 @@ export function DocumentDetails() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [reportSpamOpen, setReportSpamOpen] = useState(false);
   const [reportUserOpen, setReportUserOpen] = useState(false);
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [pwPromptAction, setPwPromptAction] = useState(null); // "view" | "download" | null
+  const [pwPromptError, setPwPromptError] = useState("");
+  const [pwPromptLoading, setPwPromptLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -65,10 +72,17 @@ export function DocumentDetails() {
     };
   }, [blobUrl]);
 
-  const handleViewDocument = async () => {
+  const handleViewDocument = async (suppliedPassword = null) => {
+    if (doc?.is_locked && !suppliedPassword) {
+      setPwPromptAction("view");
+      setPwPromptError("");
+      return;
+    }
+    if (suppliedPassword) setPwPromptLoading(true);
+    setPwPromptError("");
     setLoadingView(true);
     try {
-      const blob = await documentService.viewBlob(id);
+      const blob = await documentService.viewBlob(id, suppliedPassword);
       const ext = (doc?.file_extension || "").toLowerCase();
       if ([".txt", ".csv", ".doc", ".docx", ".xlsx"].includes(ext)) {
         setTextContent(await blob.text());
@@ -78,17 +92,32 @@ export function DocumentDetails() {
         setBlobUrl(URL.createObjectURL(blob));
         setTextContent(null);
       }
+      setPwPromptAction(null);
       setViewerOpen(true);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Access denied or revoked."));
+      const status = err?.response?.status;
+      if (status === 423 || (status === 403 && doc?.is_locked)) {
+        setPwPromptAction("view");
+        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+      } else {
+        toast.error(extractErrorMessage(err, "Access denied or revoked."));
+      }
     } finally {
       setLoadingView(false);
+      setPwPromptLoading(false);
     }
   };
 
-  const handleDownload = async () => {
+  const handleDownload = async (suppliedPassword = null) => {
+    if (doc?.is_locked && !suppliedPassword) {
+      setPwPromptAction("download");
+      setPwPromptError("");
+      return;
+    }
+    if (suppliedPassword) setPwPromptLoading(true);
+    setPwPromptError("");
     try {
-      const blob = await documentService.downloadBlob(id);
+      const blob = await documentService.downloadBlob(id, suppliedPassword);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -97,9 +126,31 @@ export function DocumentDetails() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setPwPromptAction(null);
       toast.success(`Downloaded ${doc.original_filename}`);
     } catch (err) {
-      toast.error(extractErrorMessage(err, "Download denied by server."));
+      const status = err?.response?.status;
+      if (status === 423 || (status === 403 && doc?.is_locked)) {
+        setPwPromptAction("download");
+        setPwPromptError(extractErrorMessage(err, "Incorrect document password."));
+      } else {
+        toast.error(extractErrorMessage(err, "Download denied by server."));
+      }
+    } finally {
+      setPwPromptLoading(false);
+    }
+  };
+
+  const handleArchive = async () => {
+    setArchiving(true);
+    try {
+      await documentService.archive(id);
+      toast.success(`"${doc.original_filename}" moved to Archive.`);
+      navigate("/documents");
+    } catch (err) {
+      toast.error(extractErrorMessage(err, "Failed to archive document."));
+    } finally {
+      setArchiving(false);
     }
   };
 
@@ -151,9 +202,10 @@ export function DocumentDetails() {
           </Link>
           <div className="min-w-0">
             <h1 className="text-xl font-semibold text-[#171717] truncate">{doc.original_filename}</h1>
-            <div className="flex items-center gap-2 mt-1">
+            <div className="flex flex-wrap items-center gap-2 mt-1">
               <PermissionBadge permission={doc.permission} />
               <StatusBadge status={isOwner && shares.length > 0 ? "ACTIVE" : "PRIVATE"} />
+              <LockedBadge isLocked={doc.is_locked} />
             </div>
           </div>
         </div>
@@ -165,12 +217,12 @@ export function DocumentDetails() {
             showLabel
             onToggle={(nextFav) => setDoc((prev) => (prev ? { ...prev, is_favourite: nextFav } : prev))}
           />
-          <Button onClick={handleViewDocument} disabled={loadingView}>
+          <Button onClick={() => handleViewDocument()} disabled={loadingView}>
             <Eye className="w-4 h-4" />
             {loadingView ? "Opening..." : viewerOpen ? "Refresh Preview" : "View Document"}
           </Button>
           {canDownload ? (
-            <Button variant="outline" onClick={handleDownload}>
+            <Button variant="outline" onClick={() => handleDownload()}>
               <Download className="w-4 h-4" />
               Download
             </Button>
@@ -201,6 +253,14 @@ export function DocumentDetails() {
               <Button variant="soft" onClick={() => setShareModalOpen(true)}>
                 <Share2 className="w-4 h-4" />
                 Share
+              </Button>
+              <Button variant="outline" onClick={() => setLockModalOpen(true)}>
+                {doc.is_locked ? <Unlock className="w-4 h-4 text-amber-700" /> : <Lock className="w-4 h-4" />}
+                {doc.is_locked ? "Manage Lock" : "Lock"}
+              </Button>
+              <Button variant="outline" onClick={() => setConfirmArchiveOpen(true)}>
+                <Archive className="w-4 h-4" />
+                Archive
               </Button>
               <Button variant="dangerSoft" onClick={() => setConfirmDeleteOpen(true)}>
                 <Trash2 className="w-4 h-4" />
@@ -295,12 +355,44 @@ export function DocumentDetails() {
 
       <ConfirmDialog
         open={confirmDeleteOpen}
-        title="Move to Deleted Documents?"
-        message={`Deleting "${doc.original_filename}" moves it to Deleted Documents, revokes all active shares immediately, and blocks recipient access.`}
-        confirmLabel="Delete Document"
+        title="Move to Bin?"
+        message={`Deleting "${doc.original_filename}" moves it to Bin, revokes all active shares immediately, and blocks recipient access.`}
+        confirmLabel="Move to Bin"
         loading={deleting}
         onConfirm={handleDelete}
         onCancel={() => setConfirmDeleteOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={confirmArchiveOpen}
+        title="Move to Archive?"
+        message={`Archiving "${doc.original_filename}" moves it into your password-protected Archive and revokes any active sharing permissions.`}
+        confirmLabel="Move to Archive"
+        loading={archiving}
+        onConfirm={handleArchive}
+        onCancel={() => setConfirmArchiveOpen(false)}
+      />
+
+      <ManageDocumentLockModal
+        open={lockModalOpen}
+        document={doc}
+        onClose={() => setLockModalOpen(false)}
+        onUpdated={(updated) => updated && setDoc(updated)}
+      />
+
+      <DocumentPasswordPromptModal
+        open={Boolean(pwPromptAction)}
+        document={doc}
+        actionLabel={pwPromptAction || "access"}
+        submitting={pwPromptLoading}
+        error={pwPromptError}
+        onSubmit={(pw) =>
+          pwPromptAction === "download" ? handleDownload(pw) : handleViewDocument(pw)
+        }
+        onClose={() => {
+          setPwPromptAction(null);
+          setPwPromptError("");
+        }}
       />
 
       <ShareDocumentModal

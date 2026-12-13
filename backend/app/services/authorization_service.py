@@ -23,6 +23,7 @@ def _is_available_document(document: dict | None) -> bool:
     return bool(
         document
         and document.get("deleted_at") is None
+        and document.get("archived_at") is None
         and document.get("account_deleted_at") is None
         and document.get("upload_status") == "AVAILABLE"
     )
@@ -56,7 +57,13 @@ def _resolve_document(db, doc_or_id) -> dict | None:
     if oid is None or db is None:
         return None
     return db.documents.find_one(
-        {"_id": oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        {
+            "_id": oid,
+            "deleted_at": None,
+            "archived_at": None,
+            "account_deleted_at": None,
+            "upload_status": "AVAILABLE",
+        }
     )
 
 

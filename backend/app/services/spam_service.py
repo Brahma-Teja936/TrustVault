@@ -74,6 +74,7 @@ def _serialize_spam_item(
         and share.get("status") == "ACTIVE"
         and doc
         and doc.get("deleted_at") is None
+        and doc.get("archived_at") is None
         and doc.get("account_deleted_at") is None
         and doc.get("upload_status") == "AVAILABLE"
     )
@@ -113,7 +114,7 @@ def mark_document_as_spam(
         return None, 404, "Shared document not found."
 
     doc = db.documents.find_one(
-        {"_id": doc_oid, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
+        {"_id": doc_oid, "archived_at": None, "deleted_at": None, "account_deleted_at": None, "upload_status": "AVAILABLE"}
     )
     if doc is None:
         return None, 404, "Shared document not found."

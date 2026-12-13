@@ -319,6 +319,23 @@ Verified from commits `7ce934f`, `1f8de3b`, and `a20f872`:
 
 ---
 
+## Entry 19 — 2026-12-13 — Document Password Protection, Auto-Locking Archive, Bin Rename, Light Settings Banner & Favicon
+
+### Prompt Summary
+User requested implementing:
+1. Individual per-document password protection (owner Lock/Unlock/Change/Reset, `Locked` indicator, per-request server verification on every view/download without reusable unlock tokens, `G1`/`G3`/`G4` evaluated first, lockout & audit logging).
+2. Password-protected **Archive** section placed directly above **Bin** in the sidebar with independent Archive password, zero admin bypass, share revocation on archive, private-only restoration, and immediate server + client-memory auto-lock on navigation away, tab close, refresh, or logout.
+3. Rename **Deleted Documents** sidebar/UI label to **Bin** (while keeping `/deleted-documents` and `/bin` active).
+4. Replace the `#000000` black Settings profile overview banner with the matching light card theme surface (`bg-white border-[#EBEBEB]`).
+5. Add TrustVault's existing `ShieldCheck` dark-square logo as `/favicon.svg` in `frontend/index.html`.
+
+### Implementation & Verification Summary
+- Backend: Added `document_lock_service.py`, `archive_service.py`, `archive_routes.py`, `archive_sessions` + `doc_password_attempts` indexes, 16 audit actions + secret redaction keys, mid-stream `lock_version` & `archived_at` checks in `document_service.py`, session revocation cleanup in `auth_routes.py` and `profile_service.py`, and `tests/test_document_lock_and_archive.py`.
+- Frontend: Created `frontend/public/favicon.svg`, updated `frontend/index.html`, removed `.tv-profile-black-card` dark override, updated `Settings.jsx` banner to light card styling, created `archiveService.js`, `DocumentLockModals.jsx`, `Archive.jsx` (in-memory grant ref + `AbortController` + `keepalive` lock on unmount/`pagehide`/`beforeunload`/`popstate`), updated `Sidebar.jsx` (`Archive` above `Bin`), `DeletedDocuments.jsx`, `MyDocuments.jsx`, `DocumentDetails.jsx`, `SharedWithMe.jsx`, `Favourites.jsx`, `Badges.jsx`, `AuditLogs.jsx`, `App.jsx`, and `tests/frontend.test.mjs`.
+- Verification: **`73 passed in 46.32s`** (`pytest --cov=app`, `82%` coverage), **`18/18 passed`** (`npm test`), **`vite build`** succeeded (`2,890` modules), and `scripts/security_scan.py` passed (`0` blocking findings across `pre-commit`, `ci --skip-dist`, `deploy`).
+
+---
+
 ## Entry 18 — 2026-12-13 — Final Read-Only Audit & Comprehensive Remediation
 
 ### Prompt Summary

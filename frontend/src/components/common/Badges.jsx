@@ -1,5 +1,15 @@
 import { Download, Eye, Lock, Shield } from "lucide-react";
 
+export function LockedBadge({ isLocked }) {
+  if (!isLocked) return null;
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 border border-amber-200/80">
+      <Lock className="w-3 h-3" />
+      Locked
+    </span>
+  );
+}
+
 export function PermissionBadge({ permission }) {
   if (permission === "OWNER") {
     return (
@@ -138,6 +148,22 @@ const ACTION_BADGE_MAP = {
   ADMIN_INCIDENT_UPDATED: { label: "Incident Updated", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
   ADMIN_SETTINGS_UPDATED: { label: "Settings Updated", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
   ADMIN_REPORT_ESCALATED: { label: "Report Escalated", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  DOCUMENT_LOCKED: { label: "Document Locked", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  DOCUMENT_UNLOCKED: { label: "Document Unlocked", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  DOCUMENT_PASSWORD_CREATED: { label: "Doc Password Set", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  DOCUMENT_PASSWORD_CHANGED: { label: "Doc Password Changed", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
+  DOCUMENT_PASSWORD_REMOVED: { label: "Doc Password Removed", cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]" },
+  DOCUMENT_PASSWORD_RESET: { label: "Doc Password Reset", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
+  DOCUMENT_PASSWORD_VERIFIED: { label: "Doc Password Verified", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  DOCUMENT_PASSWORD_VERIFY_FAILED: { label: "Doc Unlock Failed", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  ARCHIVE_PASSWORD_CONFIGURED: { label: "Archive Setup", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  ARCHIVE_UNLOCK_SUCCESS: { label: "Archive Unlocked", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  ARCHIVE_UNLOCK_FAILED: { label: "Archive Unlock Failed", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  ARCHIVE_AUTO_LOCKED: { label: "Archive Locked", cls: "bg-[#F5F5F5] text-[#525252] border-[#E5E5E5]" },
+  ARCHIVE_ACCESS_DENIED: { label: "Archive Denied", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  ARCHIVE_PASSWORD_RESET: { label: "Archive Password Reset", cls: "bg-[#F0F6FB] text-sky-800 border-[#B6D4EF]" },
+  DOCUMENT_ARCHIVED: { label: "Archived", cls: "bg-[#F5F5F5] text-[#171717] border-[#E5E5E5]" },
+  DOCUMENT_RESTORED_FROM_ARCHIVE: { label: "Restored From Archive", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
 };
 
 export function AuditActionBadge({ action, outcome, metadata }) {

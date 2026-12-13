@@ -142,6 +142,7 @@ def _active_owned_docs(db, user_id) -> list[dict]:
             {
                 "owner_id": user_id,
                 "upload_status": "AVAILABLE",
+                "archived_at": None,
                 "deleted_at": None,
                 "account_deleted_at": None,
             }
@@ -160,6 +161,7 @@ def _count_received_active_docs(db, user_id) -> int:
             {
                 "_id": {"$in": candidate_ids},
                 "upload_status": "AVAILABLE",
+                "archived_at": None,
                 "deleted_at": None,
                 "account_deleted_at": None,
             }
@@ -204,6 +206,7 @@ def get_dashboard_summary(db, *, user: dict, limit_bytes: int = MAX_USER_STORAGE
             {
                 "owner_id": uid,
                 "deleted_at": {"$ne": None},
+                "archived_at": None,
                 "account_deleted_at": None,
                 "upload_status": "AVAILABLE",
             }
@@ -242,6 +245,7 @@ def get_dashboard_documents_analytics(db, *, user: dict) -> dict:
             {
                 "owner_id": uid,
                 "deleted_at": {"$ne": None},
+                "archived_at": None,
                 "account_deleted_at": None,
                 "upload_status": "AVAILABLE",
             }

@@ -1,8 +1,16 @@
 from flask import Blueprint, current_app, g, request
 
 from app.database.connection import get_db
+from app.extensions import limiter
 from app.middleware.authentication import login_required
 from app.models.document_model import serialize_document
+from app.services.archive_service import archive_document
+from app.services.document_lock_service import (
+    change_document_password,
+    lock_document,
+    reset_document_password,
+    unlock_document,
+)
 from app.services.document_service import (
     delete_document,
     get_document_metadata,
@@ -16,6 +24,7 @@ from app.services.document_service import (
     upload_document,
 )
 from app.utils.responses import error_response, ok_response
+from app.utils.validators import require_json_dict
 
 documents_bp = Blueprint("documents", __name__, url_prefix="/api/documents")
 
@@ -130,7 +139,20 @@ def get_document(document_id):
     return ok_response(data=doc, document=doc)
 
 
-@documents_bp.get("/<document_id>/view")
+def _extract_supplied_document_password() -> str | None:
+    hdr = request.headers.get("X-Document-Password")
+    if isinstance(hdr, str) and hdr:
+        return hdr
+    if request.method == "POST":
+        payload = request.get_json(silent=True)
+        if isinstance(payload, dict):
+            pw = payload.get("password") if payload.get("password") is not None else payload.get("document_password")
+            if isinstance(pw, str):
+                return pw
+    return None
+
+
+@documents_bp.route("/<document_id>/view", methods=["GET", "POST"])
 @login_required
 def view_document(document_id):
     db = get_db()
@@ -143,15 +165,18 @@ def view_document(document_id):
         user=g.current_user,
         document_id_raw=document_id,
         mode="view",
+        supplied_password=_extract_supplied_document_password(),
         bucket_name=bucket_name,
         request_id=getattr(g, "request_id", None),
     )
     if err:
+        if status_code == 423:
+            return error_response(err, 423, locked=True, code="DOCUMENT_PASSWORD_REQUIRED")
         return error_response(err, status_code)
     return resp
 
 
-@documents_bp.get("/<document_id>/download")
+@documents_bp.route("/<document_id>/download", methods=["GET", "POST"])
 @login_required
 def download_document(document_id):
     db = get_db()
@@ -164,12 +189,133 @@ def download_document(document_id):
         user=g.current_user,
         document_id_raw=document_id,
         mode="download",
+        supplied_password=_extract_supplied_document_password(),
         bucket_name=bucket_name,
         request_id=getattr(g, "request_id", None),
     )
     if err:
+        if status_code == 423:
+            return error_response(err, 423, locked=True, code="DOCUMENT_PASSWORD_REQUIRED")
         return error_response(err, status_code)
     return resp
+
+
+@documents_bp.post("/<document_id>/lock")
+@login_required
+@limiter.limit("15 per minute")
+def lock_document_route(document_id):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    doc, status_code, lock_err = lock_document(
+        db,
+        owner=g.current_user,
+        document_id_raw=document_id,
+        password=data.get("password"),
+        confirm_password=data.get("confirm_password"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if lock_err:
+        return error_response(lock_err, status_code)
+    share_count = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
+    serialized = serialize_document(doc, permission="OWNER", share_count=share_count)
+    return ok_response(data={"document": serialized}, message="Document locked with password.", document=serialized)
+
+
+@documents_bp.post("/<document_id>/unlock")
+@login_required
+@limiter.limit("10 per minute")
+def unlock_document_route(document_id):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    pw = data.get("current_password") if data.get("current_password") is not None else data.get("password")
+    doc, status_code, unlock_err = unlock_document(
+        db,
+        owner=g.current_user,
+        document_id_raw=document_id,
+        current_password=pw,
+        request_id=getattr(g, "request_id", None),
+    )
+    if unlock_err:
+        return error_response(unlock_err, status_code)
+    share_count = db.shares.count_documents({"document_id": doc["_id"], "status": "ACTIVE"})
+    serialized = serialize_document(doc, permission="OWNER", share_count=share_count)
+    return ok_response(data={"document": serialized}, message="Document password protection removed.", document=serialized)
+
+
+@documents_bp.patch("/<document_id>/password")
+@documents_bp.post("/<document_id>/password/change")
+@login_required
+@limiter.limit("10 per minute")
+def change_document_password_route(document_id):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    doc, status_code, ch_err = change_document_password(
+        db,
+        owner=g.current_user,
+        document_id_raw=document_id,
+        current_password=data.get("current_password"),
+        new_password=data.get("new_password"),
+        confirm_password=data.get("confirm_password"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if ch_err:
+        return error_response(ch_err, status_code)
+    serialized = serialize_document(doc, permission="OWNER")
+    return ok_response(data={"document": serialized}, message="Document password updated.", document=serialized)
+
+
+@documents_bp.post("/<document_id>/password/reset")
+@login_required
+@limiter.limit("10 per minute")
+def reset_document_password_route(document_id):
+    data, err = require_json_dict(request)
+    if err:
+        return error_response(err, 400)
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    doc, status_code, r_err = reset_document_password(
+        db,
+        owner=g.current_user,
+        document_id_raw=document_id,
+        account_password=data.get("account_password"),
+        new_password=data.get("new_password"),
+        confirm_password=data.get("confirm_password"),
+        request_id=getattr(g, "request_id", None),
+    )
+    if r_err:
+        return error_response(r_err, status_code)
+    serialized = serialize_document(doc, permission="OWNER")
+    return ok_response(data={"document": serialized}, message="Document password reset.", document=serialized)
+
+
+@documents_bp.post("/<document_id>/archive")
+@login_required
+def archive_document_route(document_id):
+    db = get_db()
+    if db is None:
+        return error_response("Database unavailable.", 503)
+    doc, status_code, msg = archive_document(
+        db,
+        user=g.current_user,
+        document_id_raw=document_id,
+        request_id=getattr(g, "request_id", None),
+    )
+    if doc is None:
+        return error_response(msg, status_code)
+    return ok_response(data={"document": doc}, message=msg, document=doc)
 
 
 @documents_bp.delete("/<document_id>")
