@@ -4,6 +4,7 @@ from flask import current_app, g, request, session
 
 from app.database.connection import get_db
 from app.services.auth_service import get_user_by_id
+from app.services.authorization_service import is_admin_role
 from app.utils.responses import error_response
 
 
@@ -74,7 +75,7 @@ def admin_required(fn):
     @wraps(fn)
     @login_required
     def wrapper(*args, **kwargs):
-        if g.current_user.get("role") not in ("ADMIN", "super_admin"):
+        if not is_admin_role(g.current_user):
             return error_response("Administrator privileges required.", 403)
         return fn(*args, **kwargs)
 

@@ -2,6 +2,7 @@ import io
 from bson import ObjectId
 
 from app.services.audit_service import verify_audit_chain
+from app.services.super_admin_auth_service import provision_super_admin
 from tests.conftest import get_csrf_headers, register_and_login
 
 
@@ -207,3 +208,87 @@ def test_admin_can_restore_and_permanently_delete_without_content_access(app):
 
     assert alice_c.delete(f"/api/documents/{doc_id}", headers={"X-CSRFToken": alice_csrf}).status_code == 200
     assert adm_c.delete(f"/api/documents/{doc_id}/permanent", headers={"X-CSRFToken": adm_csrf}).status_code == 200
+
+
+def test_role_hierarchy_consistency_across_user_owner_admin_and_super_admin(app):
+    """Ensure super_admin inherits ADMIN lifecycle/revocation/audit oversight without content access or G4 regressions."""
+    alice_c, _, alice_csrf = register_and_login(app, "Alice Owner", "alice_hier@example.com")
+    bob_c, _, bob_csrf = register_and_login(app, "Bob Recipient", "bob_hier@example.com")
+    david_c, _, david_csrf = register_and_login(app, "David Outsider", "david_hier@example.com")
+
+    doc = _upload_pdf(alice_c, alice_csrf, filename="hierarchy-doc.pdf")
+    doc_id = doc["id"]
+    share = alice_c.post(
+        "/api/shares",
+        json={"document_id": doc_id, "recipient_email": "bob_hier@example.com", "permission": "DOWNLOAD"},
+        headers={"X-CSRFToken": alice_csrf},
+    ).get_json()["share"]
+
+    # Bootstrap ordinary ADMIN and provision super_admin
+    adm_c = app.test_client()
+    assert (
+        adm_c.post(
+            "/api/auth/bootstrap-admin",
+            json={
+                "full_name": "Ops Admin",
+                "email": "ops_admin@example.com",
+                "password": "StrongPass1!",
+                "bootstrap_secret": app.config["ADMIN_BOOTSTRAP_SECRET"],
+            },
+            headers=get_csrf_headers(adm_c),
+        ).status_code
+        == 201
+    )
+    adm_c.post(
+        "/api/auth/login",
+        json={"email": "ops_admin@example.com", "password": "StrongPass1!"},
+        headers=get_csrf_headers(adm_c),
+    )
+
+    with app.app_context():
+        provision_super_admin(
+            app.extensions["mongo_db"],
+            full_name="Root SuperAdmin",
+            email="root_hier@trustvault.sec",
+            password="SuperAdminPass!2026",
+        )
+    sa_c = app.test_client()
+    r_e = sa_c.post("/api/admin/auth/email", json={"email": "root_hier@trustvault.sec"}, headers=get_csrf_headers(sa_c)).get_json()
+    r_p = sa_c.post("/api/admin/auth/password", json={"challenge_id": r_e["challenge_id"], "password": "SuperAdminPass!2026"}, headers=get_csrf_headers(sa_c)).get_json()
+    sa_c.post(
+        "/api/admin/auth/security-questions/setup",
+        json={"challenge_id": r_p["challenge_id"], "question1_id": "saq1", "answer1": "Atlas", "question2_id": "saq2", "answer2": "TrustVault"},
+        headers=get_csrf_headers(sa_c),
+    )
+
+    # 1. Neither ADMIN nor super_admin can read/download or alter active sharing on Alice's doc (G1 & G4)
+    for priv_c in (adm_c, sa_c):
+        assert priv_c.get(f"/api/documents/{doc_id}/view").status_code == 404
+        assert priv_c.get(f"/api/documents/{doc_id}/download").status_code == 404
+        assert priv_c.post(
+            "/api/shares",
+            json={"document_id": doc_id, "recipient_email": "david_hier@example.com", "permission": "VIEW"},
+            headers=get_csrf_headers(priv_c),
+        ).status_code == 404
+        assert priv_c.delete(f"/api/documents/{doc_id}", headers=get_csrf_headers(priv_c)).status_code == 404
+
+    # 2. ADMIN cannot access @super_admin_required routes (403); ordinary user cannot access /api/admin/* (403)
+    assert adm_c.get("/api/admin/security/policy").status_code == 403
+    assert david_c.get("/api/admin/users").status_code == 403
+
+    # 3. Both ADMIN and super_admin can view audit logs & revoke active shares by policy
+    assert adm_c.get(f"/api/audit/documents/{doc_id}").status_code == 200
+    assert sa_c.get(f"/api/audit/documents/{doc_id}").status_code == 200
+    assert sa_c.delete(f"/api/shares/{share['id']}", headers=get_csrf_headers(sa_c)).status_code == 200
+    assert bob_c.get(f"/api/documents/{doc_id}/download").status_code == 404
+
+    # 4. Deleted document governance: owner, ADMIN, and super_admin can list/restore/permanently delete; outsider=404, recipient=403
+    assert alice_c.delete(f"/api/documents/{doc_id}", headers={"X-CSRFToken": alice_csrf}).status_code == 200
+    assert len(sa_c.get("/api/documents/deleted").get_json()["documents"]) == 1
+    assert david_c.post(f"/api/documents/{doc_id}/restore", headers={"X-CSRFToken": david_csrf}).status_code == 404
+    assert bob_c.post(f"/api/documents/{doc_id}/restore", headers={"X-CSRFToken": bob_csrf}).status_code == 403
+    assert sa_c.post(f"/api/documents/{doc_id}/restore", headers=get_csrf_headers(sa_c)).status_code == 200
+    # Content stays inaccessible to super_admin even after restore
+    assert sa_c.get(f"/api/documents/{doc_id}/view").status_code == 404
+    assert alice_c.delete(f"/api/documents/{doc_id}", headers={"X-CSRFToken": alice_csrf}).status_code == 200
+    assert sa_c.delete(f"/api/documents/{doc_id}/permanent", headers=get_csrf_headers(sa_c)).status_code == 200

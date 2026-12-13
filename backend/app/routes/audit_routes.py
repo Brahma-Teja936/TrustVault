@@ -9,7 +9,7 @@ from app.services.audit_service import (
     record_event,
     verify_audit_chain,
 )
-from app.services.authorization_service import can_view_audit_logs
+from app.services.authorization_service import can_view_audit_logs, is_admin_role
 from app.utils.responses import error_response, ok_response
 from app.utils.validators import parse_object_id
 
@@ -37,7 +37,7 @@ def list_audit_events():
     outcome_filter = request.args.get("outcome")
 
     query = {}
-    if user.get("role") not in ("ADMIN", "super_admin"):
+    if not is_admin_role(user):
         owned_doc_ids = [
             str(d["_id"])
             for d in db.documents.find({"owner_id": user["_id"]}, {"_id": 1})
@@ -73,6 +73,9 @@ def list_document_audit_events(document_id):
         return error_response("Document not found.", 404)
 
     doc = db.documents.find_one({"_id": doc_oid})
+    if doc is None:
+        return error_response("Document not found.", 404)
+
     allowed, status_code, err = can_view_audit_logs(g.current_user, doc)
     if not allowed:
         return error_response(err, status_code)

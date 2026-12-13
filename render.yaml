@@ -31,6 +31,10 @@ services:
         value: memory://
       - key: ADMIN_BOOTSTRAP_SECRET
         sync: false
+      - key: SUPER_ADMIN_EMAIL
+        sync: false
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false
       - key: AUDIT_SIGNING_KEY_REFERENCE
         value: prod-ed25519-v1
       - key: AUDIT_SIGNING_PRIVATE_KEY

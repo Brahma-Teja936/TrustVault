@@ -7,6 +7,13 @@ MongoDB records. Zero authorization decisions are cached across requests.
 
 from app.utils.validators import parse_object_id
 
+ADMIN_ROLES = frozenset({"ADMIN", "super_admin"})
+
+
+def is_admin_role(user: dict | None) -> bool:
+    """Return True if user holds a server-controlled administrative role (ADMIN or super_admin)."""
+    return bool(user and user.get("role") in ADMIN_ROLES)
+
 
 def _is_active_user(user: dict | None) -> bool:
     return bool(user and user.get("is_active", False))
@@ -134,7 +141,7 @@ def can_manage_deleted_document(db, user_or_id, doc_or_id) -> tuple[bool, int, s
 
     if str(document.get("owner_id")) == str(user.get("_id")):
         return True, 200, "owner"
-    if user.get("role") == "ADMIN":
+    if is_admin_role(user):
         return True, 200, "admin"
 
     prior_share = (
@@ -162,7 +169,7 @@ def can_revoke_share(user: dict | None, document: dict | None, share: dict | Non
         return False, 404, "Share not found."
     if str(document.get("owner_id")) == str(user.get("_id")):
         return True, 200, "owner"
-    if user.get("role") == "ADMIN":
+    if is_admin_role(user):
         return True, 200, "admin"
     recipient_id = share.get("recipient_id") or share.get("shared_with_user_id")
     if str(recipient_id) == str(user.get("_id")):
@@ -175,9 +182,9 @@ def can_view_audit_logs(user: dict | None, document: dict | None = None) -> tupl
     if not _is_active_user(user):
         return False, 401, "Authentication required."
     if document is None:
-        return True, 200, "admin" if user.get("role") in ("ADMIN", "super_admin") else "self_scoped"
+        return True, 200, "admin" if is_admin_role(user) else "self_scoped"
     if str(document.get("owner_id")) == str(user.get("_id")):
         return True, 200, "owner"
-    if user.get("role") in ("ADMIN", "super_admin"):
+    if is_admin_role(user):
         return True, 200, "admin"
     return False, 404, "Document not found."

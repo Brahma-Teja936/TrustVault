@@ -17,6 +17,7 @@ from app.services.authorization_service import (
     can_manage_deleted_document,
     can_manage_document,
     can_view_document,
+    is_admin_role,
 )
 from app.services.gridfs_service import (
     delete_file_from_gridfs,
@@ -724,9 +725,9 @@ def delete_document(
 
 
 def list_deleted_documents(db, user: dict, bucket_name: str = "fs") -> list[dict]:
-    """Return deleted documents owned by the user (or all deleted documents for authorized ADMIN)."""
+    """Return deleted documents owned by the user (or all deleted documents for authorized ADMIN/super_admin)."""
     query = {"deleted_at": {"$ne": None}, "account_deleted_at": None, "upload_status": "AVAILABLE"}
-    if user.get("role") != "ADMIN":
+    if not is_admin_role(user):
         query["owner_id"] = user["_id"]
 
     docs = list(db.documents.find(query).sort("deleted_at", -1))
